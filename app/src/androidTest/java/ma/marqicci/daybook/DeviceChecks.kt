@@ -297,6 +297,63 @@ class DeviceChecks {
         Assert.assertFalse(rules.namesList().any { rules.getJSONObject(it).optString("title") == "Do not save this" })
     }
 
+    @Test fun startingRunPersistsEvenBeforeTyping() {
+        val b = ctx.book
+        ui.waitUntil(10000) { b.ready.value }
+        val day = today(b.prefs())
+        val id = b.saveActivityRule(null, "Weekend inspection", "08:17", setOf(day.plusDays(1).dayOfWeek.value),
+            listOf("Inspect panel", "Record faults"), true)
+        try {
+            openStudio()
+            ui.onNodeWithContentDescription("Start run for Weekend inspection").performScrollTo().performClick()
+            ui.onNodeWithText("← Workflows").performScrollTo().performClick()
+            ui.activityRule.scenario.recreate()
+            ui.onNodeWithContentDescription("Resume run for Weekend inspection").performScrollTo().performClick()
+            val row = b.get("session", day.toString(), id)
+            Assert.assertTrue("Starting a run must persist its dated snapshot", row.isNotEmpty())
+            val session = ActivitySession.read(row)
+            Assert.assertFalse("A run started off its scheduled weekday is on demand", session.scheduled)
+            Assert.assertTrue(session.answers.all { it.isEmpty() })
+            Assert.assertTrue(b.markdown(day.toString()).contains("Weekend inspection · On demand"))
+        } finally {
+            b.rows("session", day.toString()).filter { it.item == id }.forEach(b::remove)
+            b.settings { it.getJSONObject("schedule").remove(id) }
+        }
+    }
+
+    @Test fun historicalRunSurvivesDefinitionChanges() {
+        val b = ctx.book
+        ui.waitUntil(10000) { b.ready.value }
+        val date = today(b.prefs()).toString()
+        val id = "activity-historical-regression"
+        val saved = ActivitySession("Bench inspection", "08:17", listOf("Original checklist"),
+            listOf("Fuse checked"), true, true)
+        val fillers = (1..4).map { "activity-history-filler-$it" }
+        try {
+            b.put("session", date, id, saved.json())
+            b.settings { prefs ->
+                val rules = prefs.getJSONObject("schedule")
+                (fillers + id).forEach { key ->
+                    rules.put(key, JSONObject().put("title", if (key == id) "Replacement checklist" else key)
+                        .put("time", "11:52").put("enabled", false).put("prompts", org.json.JSONArray(listOf("Updated step"))))
+                }
+            }
+            openStudio()
+            ui.onNodeWithText("Search workflows").performScrollTo().performTextReplacement("Original checklist")
+            ui.onNodeWithContentDescription("View run for Bench inspection").performScrollTo().performClick()
+            ui.onNodeWithText("Fuse checked").assertExists()
+            ui.onNodeWithText("← Workflows").performScrollTo().performClick()
+            b.settings { it.getJSONObject("schedule").remove(id) }
+            ui.activityRule.scenario.recreate()
+            ui.onNodeWithContentDescription("View run for Bench inspection").performScrollTo().performClick()
+            ui.onNodeWithText("Fuse checked").assertExists()
+            Assert.assertEquals(saved, ActivitySession.read(b.get("session", date, id)))
+        } finally {
+            b.rows("session", date).filter { it.item == id }.forEach(b::remove)
+            b.settings { prefs -> (fillers + id).forEach { prefs.getJSONObject("schedule").remove(it) } }
+        }
+    }
+
     @Test fun librarySearchAndRecovery() {
         val b = ctx.book
         ui.waitUntil(10000) { b.ready.value }

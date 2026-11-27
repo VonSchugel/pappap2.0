@@ -75,6 +75,8 @@ if [ "$api_level" -eq 35 ]; then
 fi
 run_case templateEditingSurvivesRecreation
 run_case editorLimitsAndDiscard
+run_case startingRunPersistsEvenBeforeTyping
+run_case historicalRunSurvivesDefinitionChanges
 run_case librarySearchAndRecovery
 run_case landscapeEditorKeepsSteps
 adb exec-out run-as "$package" cat cache/ui-library.png > build/ui-review/library.png
