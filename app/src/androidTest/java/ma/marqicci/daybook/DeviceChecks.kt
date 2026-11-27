@@ -24,6 +24,33 @@ class DeviceChecks {
     val sample="An offline premise survives an Android process restart."
     fun openJournal(){ui.waitUntil(10000){ctx.book.ready.value};ui.onNodeWithText("Continue journal",substring=true).performClick()}
 
+    private fun openStudio() {
+        ui.waitUntil(10000) { ctx.book.ready.value }
+        ui.onNodeWithText("Workflows").performScrollTo().performClick()
+    }
+
+    @Test fun captureWorkflowJourney() {
+        openStudio()
+        capture("studio")
+        ui.onNodeWithText("Design a workflow").performClick()
+        capture("designer")
+        ui.onNodeWithText("Cancel").performClick()
+    }
+
+    @Test fun onDemandAfterClearingWeekdays() {
+        openStudio()
+        ui.onNodeWithText("Design a workflow").performClick()
+        ui.onNodeWithText("Activity name").performScrollTo().performTextReplacement("On demand only")
+        ui.onNodeWithText("Repeat on schedule").performScrollTo().performClick()
+        for (day in DayOfWeek.values()) {
+            val name = day.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)
+            ui.onNodeWithText(name).performScrollTo().performClick()
+        }
+        ui.onNodeWithText("Repeat on schedule").performScrollTo().performClick()
+        ui.onNodeWithText("Save workflow").assertIsEnabled()
+        ui.onNodeWithText("Cancel").performClick()
+    }
+
     @Test fun workflowStudioRoundTrip() {
         val book = ctx.book
         ui.waitUntil(10000) { book.ready.value }

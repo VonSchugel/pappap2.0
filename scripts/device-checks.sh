@@ -45,6 +45,11 @@ if ((failed)); then
   adb shell ip link show || true
 fi
 mkdir -p build/ui-review
+run_case captureWorkflowJourney
+for screen in studio designer; do
+  adb exec-out run-as "$package" cat "cache/ui-$screen.png" > "build/ui-review/$screen.png"
+done
+run_case onDemandAfterClearingWeekdays
 run_case workflowStudioRoundTrip
 run_case workflowChainingAndValidation
 if [ "$api_level" -eq 35 ]; then

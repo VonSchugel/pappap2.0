@@ -87,7 +87,7 @@ jobs:
           import base64, io, pathlib
           from PIL import Image
           root = pathlib.Path("build/ui-review")
-          for label, names in [("tabs", ["today","schedule","brief","journal"]), ("writing", ["focus","dark-large"])]:
+          for label, names in [("tabs", ["today","schedule","brief","journal"]), ("writing", ["focus","dark-large"]), ("workflows", ["studio","designer","run","workflow-large"])]:
               screens = []
               for name in names:
                   path = root / (name + ".png")
