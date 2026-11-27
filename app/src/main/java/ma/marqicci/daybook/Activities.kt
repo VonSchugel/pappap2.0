@@ -43,25 +43,25 @@ internal val starters = linkedMapOf(
 
 data class ActivitySession(
     val title: String, val time: String, val prompts: List<String>,
-    val answers: List<String>, val complete: Boolean
+    val answers: List<String>, val complete: Boolean, val scheduled: Boolean = true
 ) {
     fun excerpt(): String = prompts.zip(answers).lastOrNull { it.second.isNotBlank() }
         ?.let { (prompt,answer) -> prompt+" · "+answer.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().take(100) }.orEmpty()
 
     fun json(): String = JSONObject().put("title", title).put("time", time)
         .put("prompts", JSONArray(prompts)).put("answers", JSONArray(answers))
-        .put("complete", complete).toString()
+        .put("complete", complete).put("scheduled", scheduled).toString()
 
     companion object {
         fun fromRule(rule: JSONObject): ActivitySession {
             val prompts = rule.arr("prompts").texts().ifEmpty { starters.getValue("Custom") }
-            return ActivitySession(rule.getString("title"), rule.getString("time"), prompts, prompts.map { "" }, false)
+            return ActivitySession(rule.getString("title"), rule.getString("time"), prompts, prompts.map { "" }, false, rule.optBoolean("enabled", true))
         }
 
         fun read(text: String): ActivitySession {
             val s = JSONObject(text)
             return ActivitySession(s.getString("title"), s.getString("time"), s.arr("prompts").texts(),
-                s.arr("answers").texts(), s.getBoolean("complete"))
+                s.arr("answers").texts(), s.getBoolean("complete"), s.optBoolean("scheduled", true))
         }
     }
 }
@@ -146,7 +146,7 @@ internal fun Book.saveActivityRule(id: String?, title: String, clock: String, da
     Screen {
         Action(backLabel, back)
         if (session == null) { Body("This activity is unavailable."); return@Screen }
-        Caption(nice(day, "EEEE, MMMM d, yyyy"))
+        Caption(nice(day, "EEEE, MMMM d, yyyy") + if (session.scheduled) " · " + session.time else "")
         Heading(session.title)
         StatusLine(if (session.complete) "Completed" else if (stored.isEmpty()) "Ready to start" else "In progress",
             if (session.complete) R.drawable.ic_check else R.drawable.ic_activity)

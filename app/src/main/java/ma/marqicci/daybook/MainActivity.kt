@@ -97,9 +97,11 @@ private val tabIcons=listOf(R.drawable.ic_today,R.drawable.ic_calendar,R.drawabl
         detail = if (fromWorkflows) "workflows" else null
         fromWorkflows = false
     }
+    var workflowEditor by rememberSaveable { mutableStateOf<String?>(null) }
+    val editingWorkflow = detail == "workflows" && workflowEditor != null
     val day=dayOverride?.let(LocalDate::parse)?:current
     val screenState=rememberSaveableStateHolder()
-    val screenKey="$day/$tab/${detail.orEmpty()}"
+    val screenKey=if (detail == "workflows") "workflows" else "$day/$tab/${detail.orEmpty()}"
     val snacks=remember { SnackbarHostState() }
     var message by remember { mutableStateOf("") }
     val connected=!b.connection.getString("url","").isNullOrBlank()
@@ -132,7 +134,7 @@ private val tabIcons=listOf(R.drawable.ic_today,R.drawable.ic_calendar,R.drawabl
         Scaffold(modifier=Modifier.fillMaxSize().background(paper).statusBarsPadding(),
             contentWindowInsets=WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal+WindowInsetsSides.Bottom),
             containerColor=paper,snackbarHost={SnackbarHost(snacks)},bottomBar={
-            if(!typing || (tab==1 && detail==null))
+            if(!editingWorkflow && (!typing || (tab==1 && detail==null)))
             Column(Modifier.background(paper)){
                 if(tab==0 && detail==null)Button(onClick={tab=3},modifier=Modifier.fillMaxWidth().padding(horizontal=18.dp,vertical=4.dp),shape=RoundedCornerShape(13.dp)){
                     Mark(R.drawable.ic_pencil,Modifier.size(17.dp));Spacer(Modifier.width(9.dp));Text("Continue journal")
@@ -147,7 +149,7 @@ private val tabIcons=listOf(R.drawable.ic_today,R.drawable.ic_calendar,R.drawabl
             }
         }){padding->
             Column(Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize()){
-                Row(Modifier.fillMaxWidth().padding(start=20.dp,end=14.dp,top=7.dp,bottom=5.dp),verticalAlignment=Alignment.CenterVertically){
+                if (!editingWorkflow) Row(Modifier.fillMaxWidth().padding(start=20.dp,end=14.dp,top=7.dp,bottom=5.dp),verticalAlignment=Alignment.CenterVertically){
                     Mark(R.drawable.ic_journal,Modifier.size(23.dp),leaf)
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)){
@@ -157,12 +159,12 @@ private val tabIcons=listOf(R.drawable.ic_today,R.drawable.ic_calendar,R.drawabl
                     }
                     if(tab!=1)DateButton(day,{ dayOverride=if(it==current)null else it.toString();message="" })
                 }
-                Rule()
+                if (!editingWorkflow) Rule()
                 if(busy) LinearProgressIndicator(modifier=Modifier.fillMaxWidth())
                 if(fatal.isNotEmpty())Text(fatal,Modifier.padding(12.dp),color=MaterialTheme.colorScheme.error)
                 key(screenKey){screenState.SaveableStateProvider(screenKey){
                     when {
-                        detail=="workflows"->WorkflowStudio(b,day,{detail=null}){id->fromWorkflows=true;detail=id}
+                        detail=="workflows"->WorkflowStudio(b,day,workflowEditor,{workflowEditor=it},{detail=null}){id->fromWorkflows=true;detail=id}
                         detail?.startsWith("activity-")==true->SessionScreen(b,day,detail!!,if(fromWorkflows)"← Workflows" else if(tab==3)"← Journal" else "← Agenda"){leaveDetail()}
                         detail!=null->ReportScreen(b,day,detail!!,{detail=null},{sync(detail)})
                         tab==0->Today(b,day,{k->if(k=="tech")tab=2 else if(k=="journal")tab=3 else detail=k},{dayOverride=null},
@@ -188,7 +190,7 @@ private val tabIcons=listOf(R.drawable.ic_today,R.drawable.ic_calendar,R.drawabl
         val session=sessions[k]
         if(session!=null){
             val status=if(session.complete)"Completed" else "In progress"
-            items+=AgendaItem(session.time,k,session.title,listOf(status,session.excerpt()).filter { it.isNotBlank() }.joinToString(" · "))
+            items+=AgendaItem(if(session.scheduled) session.time else "Any time",k,session.title,listOf(status,session.excerpt()).filter { it.isNotBlank() }.joinToString(" · "))
             return@forEach
         }
         if(d>=current && rule!=null && (!rule.optBoolean("enabled") || d.dayOfWeek.value !in rule.weekdays()))return@forEach

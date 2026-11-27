@@ -1,5 +1,6 @@
 package ma.marqicci.daybook
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -14,8 +15,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 
 private data class EditorStep(val id: String = uid(), val text: String)
 
@@ -62,81 +61,80 @@ private fun workflowError(title: String, steps: List<String>, scheduled: Boolean
         days != initialDays || time != initialTime || goal.isNotBlank()
     fun leave() { if (dirty) discard = true else close() }
 
-    Dialog(onDismissRequest = ::leave, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(modifier = Modifier.fillMaxSize(), color = paper) {
-            Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
-                val focus = LocalFocusManager.current
-                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { Heading(if (id == null) "New workflow" else "Edit workflow") }
-                    Action("Cancel", ::leave)
+    BackHandler(onBack = ::leave)
+    Surface(modifier = Modifier.fillMaxSize(), color = paper) {
+        Column(Modifier.fillMaxSize()) {
+            val focus = LocalFocusManager.current
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { Heading(if (id == null) "New workflow" else "Edit workflow") }
+                Action("Cancel", ::leave)
+            }
+            Rule()
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Field("Workflow name", title, { title = it.take(100) })
+                OutlinedButton(onClick = { showDesigner = !showDesigner }) {
+                    Text(if (showDesigner) "Hide goal designer" else "Design from a goal")
                 }
-                Rule()
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Field("Workflow name", title, { title = it.take(100) })
-                    OutlinedButton(onClick = { showDesigner = !showDesigner }) {
-                        Text(if (showDesigner) "Hide goal designer" else "Design from a goal")
-                    }
-                    if (showDesigner) WorkflowDesigner(b.phoneModel, goal, { goal = it }) { request, proposal ->
-                        if (title.isBlank()) title = request.take(100)
-                        steps = proposal.map { EditorStep(text = it) }
-                        showDesigner = false
-                        focus.clearFocus()
-                    }
-                    Heading("Steps")
-                    Caption("Capture your input first. Each following step can use the answers above it.")
-                    steps.forEachIndexed { index, step ->
-                        key(step.id) {
-                            var menu by remember { mutableStateOf(false) }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.weight(1f)) {
-                                    Field("Step ${index + 1}", step.text, { value ->
-                                        steps = steps.toMutableList().apply { set(index, step.copy(text = value)) }
-                                    })
-                                }
-                                Box {
-                                    IconAction(R.drawable.ic_more, "Options for step ${index + 1}") { menu = true }
-                                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                                        fun move(to: Int) {
-                                            menu = false
-                                            steps = steps.toMutableList().apply { add(to, removeAt(index)) }
-                                        }
-                                        DropdownMenuItem(text = { Text("Move up") }, enabled = index > 0, onClick = { move(index - 1) })
-                                        DropdownMenuItem(text = { Text("Move down") }, enabled = index < steps.lastIndex, onClick = { move(index + 1) })
-                                        DropdownMenuItem(text = { Text("Remove step") }, enabled = steps.size > 1, onClick = {
-                                            menu = false
-                                            steps = steps.filterNot { it.id == step.id }
-                                        })
+                if (showDesigner) WorkflowDesigner(b.phoneModel, goal, { goal = it }) { request, proposal ->
+                    if (title.isBlank()) title = request.take(100)
+                    steps = proposal.map { EditorStep(text = it) }
+                    showDesigner = false
+                    focus.clearFocus()
+                }
+                Heading("Steps")
+                Caption("Capture your input first. Each following step can use the answers above it.")
+                steps.forEachIndexed { index, step ->
+                    key(step.id) {
+                        var menu by remember { mutableStateOf(false) }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) {
+                                Field("Step ${index + 1}", step.text, { value ->
+                                    steps = steps.toMutableList().apply { set(index, step.copy(text = value)) }
+                                }, false)
+                            }
+                            Box {
+                                IconAction(R.drawable.ic_more, "Options for step ${index + 1}") { menu = true }
+                                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                    fun move(to: Int) {
+                                        menu = false
+                                        steps = steps.toMutableList().apply { add(to, removeAt(index)) }
                                     }
+                                    DropdownMenuItem(text = { Text("Move up") }, enabled = index > 0, onClick = { move(index - 1) })
+                                    DropdownMenuItem(text = { Text("Move down") }, enabled = index < steps.lastIndex, onClick = { move(index + 1) })
+                                    DropdownMenuItem(text = { Text("Remove step") }, enabled = steps.size > 1, onClick = {
+                                        menu = false
+                                        steps = steps.filterNot { it.id == step.id }
+                                    })
                                 }
                             }
                         }
                     }
-                    OutlinedButton(enabled = steps.size < 8, onClick = { steps = steps + EditorStep(text = "") }) {
-                        Mark(R.drawable.ic_plus, Modifier.size(17.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Add step")
-                    }
-                    if (steps.size == 8) Caption("Maximum of 8 steps.")
-                    Rule()
-                    Toggle("Repeat on schedule", scheduled) { scheduled = it }
-                    if (scheduled) {
-                        ClockButton("Time", time) { time = it }
-                        WeekdaySelector(days) { dayNumbers = it.sorted().toIntArray() }
-                    } else Caption("Open this workflow whenever you need it.")
                 }
+                OutlinedButton(enabled = steps.size < 8, onClick = { steps = steps + EditorStep(text = "") }) {
+                    Mark(R.drawable.ic_plus, Modifier.size(17.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Add step")
+                }
+                if (steps.size == 8) Caption("Maximum of 8 steps.")
                 Rule()
-                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (error != null) Text(error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                        style = MaterialTheme.typography.bodySmall, color = muted)
-                    Button(enabled = error == null, modifier = Modifier.fillMaxWidth(), onClick = {
-                        val key = b.saveActivityRule(id, title, time, days.ifEmpty { initialDays.ifEmpty { everyDay } }, prompts, scheduled)
-                        focus.clearFocus()
-                        onSaved(key)
-                    }) { Text("Save workflow") }
-                }
+                Toggle("Repeat on schedule", scheduled) { scheduled = it }
+                if (scheduled) {
+                    ClockButton("Time", time) { time = it }
+                    WeekdaySelector(days) { dayNumbers = it.sorted().toIntArray() }
+                } else Caption("Open this workflow whenever you need it.")
+            }
+            Rule()
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (error != null) Text(error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.bodySmall, color = muted)
+                Button(enabled = error == null, modifier = Modifier.fillMaxWidth(), onClick = {
+                    val key = b.saveActivityRule(id, title, time, days.ifEmpty { initialDays.ifEmpty { everyDay } }, prompts, scheduled)
+                    focus.clearFocus()
+                    onSaved(key)
+                }) { Text("Save workflow") }
             }
         }
     }

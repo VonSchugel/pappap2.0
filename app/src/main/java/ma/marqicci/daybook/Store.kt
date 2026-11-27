@@ -135,7 +135,7 @@ class Book(val ctx:Context){
         appendLine("# Journal · $d"); appendLine(); appendLine(get("tags",d,"tags"))
         sections().forEach { (id,title)->appendLine("\n## $title\n"); appendLine(get("draft",d,id)) }
         rows("session",d).map { ActivitySession.read(it.body) }.sortedBy { it.time }.forEach { session->
-            appendLine("\n## "+session.title+" · "+session.time+"\n")
+            appendLine("\n## "+session.title+" · "+(if (session.scheduled) session.time else "On demand")+"\n")
             appendLine(if(session.complete)"Completed" else "In progress")
             session.prompts.zip(session.answers).forEach { (prompt,answer)->appendLine("\n### $prompt\n");appendLine(answer) }
         }

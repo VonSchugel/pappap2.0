@@ -84,11 +84,14 @@ class DeviceChecks {
         val date = today(book.prefs()).toString()
         book.flush()
         val row = book.db.pages().all().single { it.shelf == "session" && it.item == id && it.day == date }
+        Assert.assertFalse(ActivitySession.read(row.body).scheduled)
         Assert.assertEquals("Motor 3 needs alignment.", ActivitySession.read(row.body).answers.first())
         Assert.assertTrue(book.markdown(date).contains("Motor 3 needs alignment."))
     }
 
     @Test fun workflowChainingAndValidation() = kotlinx.coroutines.runBlocking {
+        val oldRun = """{"title":"Existing run","time":"09:00","prompts":["Input"],"answers":["Notes"],"complete":false}"""
+        Assert.assertTrue(ActivitySession.read(oldRun).scheduled)
         val base = ActivitySession("Lab", "12:00", listOf("Input","Measure","Saved note","Next check"),
             listOf("Bench A","","Keep this",""), false)
         val calls = mutableListOf<String>()
@@ -274,8 +277,9 @@ class DeviceChecks {
         ui.onNodeWithText("Add step").performScrollTo().performClick()
         ui.onNodeWithText("Step 2").performScrollTo().performTextReplacement("Summarize deviations")
         ui.activityRule.scenario.recreate()
-        ui.onNodeWithText("Save workflow").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        ui.waitUntil(10000) { runCatching { ui.onNodeWithText("Save workflow").assertIsDisplayed() }.isSuccess }
         capture("workflow-large")
+        ui.onNodeWithText("Save workflow").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         ui.onNodeWithText("Save workflow").performClick()
         ui.onNodeWithContentDescription("Start run for Daily discharge observations").performScrollTo().performClick()
         ui.onNodeWithText("Record readings").performScrollTo().performTextReplacement("24 V")
@@ -385,8 +389,7 @@ class DeviceChecks {
 
     private fun capture(name:String){
         ui.waitForIdle()
-        val surface = if (name == "designer" || name == "workflow-large") ui.onNode(isDialog()) else ui.onRoot()
-        val bitmap = surface.captureToImage().asAndroidBitmap()
+        val bitmap = ui.onRoot().captureToImage().asAndroidBitmap()
         try {
             java.io.File(ctx.cacheDir,"ui-"+name+".png").outputStream().use {
                 check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it))

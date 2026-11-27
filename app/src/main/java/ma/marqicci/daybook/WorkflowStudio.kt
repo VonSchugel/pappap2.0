@@ -32,10 +32,9 @@ fun readProposedSteps(output: String): List<String> {
     return steps
 }
 
-@Composable fun WorkflowStudio(b: Book, day: LocalDate, close: () -> Unit, open: (String) -> Unit) {
+@Composable fun WorkflowStudio(b: Book, day: LocalDate, editor: String?, setEditor: (String?) -> Unit, close: () -> Unit, open: (String) -> Unit) {
     LocalPages.current
     val rules = b.prefs().getJSONObject("schedule")
-    var editor by rememberSaveable { mutableStateOf<String?>(null) }
     var setup by rememberSaveable { mutableStateOf(false) }
     val model = b.phoneModel
     val state by model.status.collectAsState()
@@ -53,6 +52,17 @@ fun readProposedSteps(output: String): List<String> {
         val rule = rules.getJSONObject(id)
         rule.getString("title").contains(filter, true) || rule.arr("prompts").texts().any { it.contains(filter, true) }
     }
+    if (editor != null) {
+        val key = editor
+        val preset = if (key.startsWith("template/")) key.substringAfter('/') else null
+        WorkflowEditor(b, key.takeIf { it.startsWith("activity-") }, preset, close = { setEditor(null) }) { saved ->
+            query = ""
+            lastSaved = saved
+            setEditor(null)
+            scope.launch { scroll.scrollTo(0) }
+        }
+        return
+    }
     Screen(scroll) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Action("← Today", close)
@@ -63,7 +73,7 @@ fun readProposedSteps(output: String): List<String> {
             }) { setup = true }
         }
         PageTitle("Workflows")
-        Button(onClick = { editor = "new" }, modifier = Modifier.fillMaxWidth()) {
+        Button(onClick = { setEditor("new") }, modifier = Modifier.fillMaxWidth()) {
             Mark(R.drawable.ic_plus, Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Text("Design a workflow")
@@ -91,7 +101,7 @@ fun readProposedSteps(output: String): List<String> {
                     }
                     Button(onClick = { open(id) }, modifier = Modifier.fillMaxWidth().testTag("run-$id")
                         .semantics { contentDescription = "$action for $title" }) { Text("$action · " + nice(day, "MMM d")) }
-                    TextButton(onClick = { editor = id }, modifier = Modifier.semantics { contentDescription = "Edit $title" }) {
+                    TextButton(onClick = { setEditor(id) }, modifier = Modifier.semantics { contentDescription = "Edit $title" }) {
                         Text("Edit workflow")
                     }
                 }
@@ -103,7 +113,7 @@ fun readProposedSteps(output: String): List<String> {
             for (name in listOf("Meeting", "Handover", "Study", "Project", "Writing", "Review")) {
                 Surface(shape = RoundedCornerShape(14.dp), color = panel, border = androidx.compose.foundation.BorderStroke(1.dp, line)) {
                     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Use $name template") {
-                        editor = "template/$name"
+                        setEditor("template/$name")
                     }.padding(14.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Mark(when (name) {
@@ -119,15 +129,7 @@ fun readProposedSteps(output: String): List<String> {
         }
     }
     if (setup) ModelSetup(model) { setup = false }
-    editor?.let { key ->
-        val preset = if (key.startsWith("template/")) key.substringAfter('/') else null
-        WorkflowEditor(b, key.takeIf { it.startsWith("activity-") }, preset, close = { editor = null }) { saved ->
-            query = ""
-            lastSaved = saved
-            editor = null
-            scope.launch { scroll.scrollTo(0) }
-        }
-    }
+
 }
 
 @Composable internal fun RunProgress(session: ActivitySession) {

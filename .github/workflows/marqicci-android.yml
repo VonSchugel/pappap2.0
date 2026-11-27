@@ -91,7 +91,7 @@ jobs:
               screens = []
               for name in names:
                   path = root / (name + ".png")
-                  if path.exists():
+                  if path.is_file() and path.stat().st_size:
                       screen = Image.open(path).convert("RGB")
                       screen.thumbnail((290, 690))
                       screens.append(screen)
