@@ -2,7 +2,17 @@ package ma.marqicci.daybook
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -29,30 +39,93 @@ fun readProposedSteps(output: String): List<String> {
     var setup by rememberSaveable { mutableStateOf(false) }
     val model = b.phoneModel
     val state by model.status.collectAsState()
-    val workflows = rules.namesList().filter { it.startsWith("activity-") }.sortedBy { rules.getJSONObject(it).optString("title") }
+    val sessions = b.rows("session", day.toString()).associate { it.item to ActivitySession.read(it.body) }
+    val workflows = rules.namesList().filter { it.startsWith("activity-") }
+        .sortedWith(compareBy<String> { when (sessions[it]?.complete) { false -> 0; null -> 1; true -> 2 } }
+            .thenBy(String.CASE_INSENSITIVE_ORDER) { rules.getJSONObject(it).getString("title") }.thenBy { it })
+    var query by rememberSaveable { mutableStateOf("") }
+    var templates by rememberSaveable { mutableStateOf(false) }
+    val filter = if (workflows.size >= 5) query.trim() else ""
+    val matching = workflows.filter { id ->
+        val rule = rules.getJSONObject(id)
+        rule.getString("title").contains(filter, true) || rule.arr("prompts").texts().any { it.contains(filter, true) }
+    }
     Screen {
-        Action("← Back", close)
-        PageTitle("Workflows")
-        Body("Build a repeatable routine from a goal. Each run keeps its own notes and results.")
-        Button(onClick = { editor = "new" }) { Text("Design a workflow") }
-        OutlinedButton(onClick = { setup = true }) {
-            Text(if (state.ready) "Phone model · installed" else "Set up phone model")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Action("← Today", close)
+            Action(when {
+                state.ready -> "Model ready"
+                state.copiedMB != null -> "Installing · ${state.copiedMB} MB"
+                else -> "Phone model"
+            }) { setup = true }
         }
-        Heading("Your workflows")
-        if (workflows.isEmpty()) Caption("Start with a project, study session, review, or your own steps.")
-        workflows.forEach { id ->
-            val rule = rules.getJSONObject(id)
-            CardBox {
-                Heading(rule.getString("title"))
-                Caption(rule.arr("prompts").texts().joinToString(" → "))
-                Caption(if (rule.optBoolean("enabled")) describeDays(rule.weekdays()) + " · " + rule.optString("time") else "Schedule paused")
-                Action("Open run · " + nice(day, "MMM d")) { open(id) }
-                Action("Edit workflow") { editor = id }
+        PageTitle("Workflows")
+        Button(onClick = { editor = "new" }, modifier = Modifier.fillMaxWidth()) {
+            Mark(R.drawable.ic_plus, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Design a workflow")
+        }
+        if (workflows.isNotEmpty()) {
+            Heading("Your workflows")
+            if (workflows.size >= 5) {
+                Field("Search workflows", query, { query = it })
+                if (filter.isNotEmpty()) Action("Clear search") { query = "" }
+            }
+            if (matching.isEmpty()) Body("No workflows match “$filter”.")
+            matching.forEach { id ->
+                val rule = rules.getJSONObject(id)
+                val session = sessions[id]
+                val title = rule.getString("title")
+                val steps = session?.prompts ?: rule.arr("prompts").texts()
+                val statusLabel = when (session?.complete) { true -> "Completed"; false -> "In progress"; null -> "Ready to start" }
+                val action = when (session?.complete) { true -> "View run"; false -> "Resume run"; null -> "Start run" }
+                CardBox {
+                    StatusLine(statusLabel, if (session?.complete == true) R.drawable.ic_check else R.drawable.ic_activity)
+                    Heading(title)
+                    Caption(if (rule.optBoolean("enabled")) describeDays(rule.weekdays()) + " · " + rule.getString("time") else "On demand")
+                    if (session != null) RunProgress(session) else if (steps.isNotEmpty()) {
+                        Caption("${steps.size} ${if (steps.size == 1) "step" else "steps"} · " + steps.first())
+                    }
+                    Button(onClick = { open(id) }, modifier = Modifier.fillMaxWidth().testTag("run-$id")
+                        .semantics { contentDescription = "$action for $title" }) { Text("$action · " + nice(day, "MMM d")) }
+                    Action("Edit workflow") { editor = id }
+                }
+            }
+            OutlinedButton(onClick = { templates = !templates }) { Text(if (templates) "Hide templates" else "Browse templates") }
+        }
+        if (workflows.isEmpty() || templates) {
+            Heading("Start from a template")
+            for (name in listOf("Meeting", "Handover", "Study", "Project", "Writing", "Review")) {
+                Surface(shape = RoundedCornerShape(14.dp), color = panel, border = androidx.compose.foundation.BorderStroke(1.dp, line)) {
+                    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Use $name template") {
+                        editor = "template/$name"
+                    }.padding(14.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Mark(when (name) {
+                            "Meeting", "Review" -> R.drawable.ic_brief
+                            "Study", "Writing" -> R.drawable.ic_pencil
+                            else -> R.drawable.ic_activity
+                        }, tint = leaf)
+                        Column(Modifier.weight(1f)) { Body(name); Caption(starters.getValue(name).last()) }
+                        Mark(R.drawable.ic_chevron, Modifier.size(18.dp), leaf)
+                    }
+                }
             }
         }
     }
     if (setup) ModelSetup(model) { setup = false }
-    editor?.let { key -> ActivityEditor(b, key.takeUnless { it == "new" }, smart = true) { editor = null } }
+    editor?.let { key ->
+        WorkflowEditor(b, key.takeIf { it.startsWith("activity-") }, key.removePrefix("template/").takeIf { key.startsWith("template/") }) {
+            editor = null
+        }
+    }
+}
+
+@Composable internal fun RunProgress(session: ActivitySession) {
+    val count = session.answers.count { it.isNotBlank() }
+    Caption("$count of ${session.prompts.size} steps filled")
+    if (session.prompts.isNotEmpty()) LinearProgressIndicator(progress = { count.toFloat() / session.prompts.size },
+        modifier = Modifier.fillMaxWidth())
 }
 
 @Composable private fun ModelSetup(model: PhoneModel, close: () -> Unit) {
@@ -80,8 +153,7 @@ fun readProposedSteps(output: String): List<String> {
     }
 }
 
-@Composable fun WorkflowDesigner(model: PhoneModel, apply: (String, List<String>) -> Unit) {
-    var goal by rememberSaveable { mutableStateOf("") }
+@Composable fun WorkflowDesigner(model: PhoneModel, goal: String, onGoal: (String) -> Unit, apply: (String, List<String>) -> Unit) {
     var setup by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var job by remember { mutableStateOf<Job?>(null) }
@@ -89,7 +161,7 @@ fun readProposedSteps(output: String): List<String> {
     var previewGoal by rememberSaveable { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val status by model.status.collectAsState()
-    Field("What should this workflow help you do?", goal, { goal = it.take(500) }, false)
+    Field("What should this workflow help you do?", goal, { onGoal(it.take(500)) }, false)
     if (status.ready) {
         Button(enabled = goal.isNotBlank() && job == null, onClick = {
             val request = goal.trim()
@@ -132,8 +204,8 @@ suspend fun draftRemaining(session: ActivitySession, onStep: (Int) -> Unit, gene
 }
 
 @Composable fun RunAssistant(b: Book, session: ActivitySession, current: () -> ActivitySession, save: (ActivitySession) -> Unit) {
-    var original by remember { mutableStateOf<ActivitySession?>(null) }
-    var proposed by remember { mutableStateOf<ActivitySession?>(null) }
+    var sourceRevision by rememberSaveable { mutableStateOf("") }
+    var proposed by rememberSaveable { mutableStateOf<ArrayList<String?>?>(null) }
     var message by remember { mutableStateOf("") }
     var step by remember { mutableIntStateOf(0) }
     var job by remember { mutableStateOf<Job?>(null) }
@@ -141,7 +213,7 @@ suspend fun draftRemaining(session: ActivitySession, onStep: (Int) -> Unit, gene
     val scope = rememberCoroutineScope()
     val model = b.phoneModel
     val status by model.status.collectAsState()
-    if (session.answers.drop(1).none { it.isBlank() }) return
+    if (session.answers.drop(1).none { it.isBlank() } && proposed == null && job == null) return
     CardBox {
         Heading("Run with phone model")
         Caption("Enter source material in the first step. The model drafts the empty steps in order, using each result in the next step.")
@@ -150,11 +222,12 @@ suspend fun draftRemaining(session: ActivitySession, onStep: (Int) -> Unit, gene
             Caption("Drafting step ${step + 1} of ${session.prompts.size}…")
             Action("Stop generation") { job?.cancel() }
         } else Button(enabled = session.answers.first().isNotBlank() && proposed == null, onClick = {
-            original = session
+            sourceRevision = identity(session.json())
             job = scope.launch {
                 try {
                     message = ""
-                    proposed = draftRemaining(session, { step = it }) { instruction, input -> model.generate(instruction, input) }
+                    val result = draftRemaining(session, { step = it }) { instruction, input -> model.generate(instruction, input) }
+                    proposed = ArrayList(result.answers.mapIndexed { i, value -> value.takeIf { session.answers[i].isBlank() } })
                 } catch (e: CancellationException) { throw e }
                 catch (e: Exception) { message = e.message ?: "Generation failed. Your notes are saved." }
                 finally { job = null }
@@ -164,18 +237,35 @@ suspend fun draftRemaining(session: ActivitySession, onStep: (Int) -> Unit, gene
     }
     if (setup) ModelSetup(model) { setup = false }
     proposed?.let { draft ->
-        Sheet("Review generated steps", { proposed = null }, "Discard") {
-            draft.answers.forEachIndexed { i, value ->
-                if (original?.answers?.get(i).isNullOrBlank())
-                    Field(draft.prompts[i], value, { edited ->
-                        proposed = draft.copy(answers = draft.answers.toMutableList().apply { set(i, edited) })
-                    }, false)
-            }
-            Button(onClick = {
-                if (current() == original) save(draft)
-                else message = "The run changed during generation. Draft again using your latest notes."
-                proposed = null
-            }) { Text("Apply to this run") }
-        }
+        val valid = identity(session.json()) == sourceRevision
+        var discardEdits by rememberSaveable { mutableStateOf(false) }
+        var edited by rememberSaveable { mutableStateOf(false) }
+        fun dismissReview() { if (edited) discardEdits = true else proposed = null }
+        AlertDialog(onDismissRequest = ::dismissReview, title = { Heading("Review generated steps") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (!valid) Body("This run changed. Discard these drafts and generate again from the latest notes.")
+                    else draft.forEachIndexed { i, value ->
+                        if (value != null) Field(session.prompts[i], value, { changed ->
+                            edited = true
+                            proposed = ArrayList(draft).apply { set(i, changed) }
+                        }, false)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(enabled = valid, onClick = {
+                    val latest = current()
+                    if (identity(latest.json()) == sourceRevision) {
+                        save(latest.copy(answers = latest.answers.mapIndexed { i, answer -> draft[i] ?: answer }))
+                    } else message = "The run changed. Generate again using your latest notes."
+                    proposed = null
+                }) { Text("Apply to this run") }
+            },
+            dismissButton = { Action("Discard", ::dismissReview) })
+        if (discardEdits) AlertDialog(onDismissRequest = { discardEdits = false },
+            title = { Heading("Discard edited drafts?") }, text = { Body("Your changes to the proposed answers will be lost.") },
+            confirmButton = { Action("Discard drafts") { proposed = null } },
+            dismissButton = { Action("Keep editing") { discardEdits = false } })
     }
 }

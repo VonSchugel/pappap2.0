@@ -31,7 +31,7 @@ fun describeDays(days: Set<Int>): String = when (days) {
     else -> days.sorted().joinToString(", ") { DayOfWeek.of(it).getDisplayName(TextStyle.SHORT, Locale.ENGLISH) }
 }
 
-private val starters = linkedMapOf(
+internal val starters = linkedMapOf(
     "Custom" to listOf("Notes", "Next step"),
     "Study" to listOf("Learning goal", "What I worked out", "Question to revisit"),
     "Project" to listOf("What I planned to build", "What I tried", "Next experiment"),
@@ -79,26 +79,31 @@ data class ActivitySession(
     if (days.isEmpty()) Caption("Select at least one day.")
 }
 
-@Composable fun ActivityEditor(b: Book, id: String?, smart: Boolean = false, close: () -> Unit) {
+internal fun Book.saveActivityRule(id: String?, title: String, clock: String, days: Set<Int>, prompts: List<String>, enabled: Boolean) {
+    val key = id ?: "activity-" + uid()
+    settings { prefs ->
+        val rules = prefs.getJSONObject("schedule")
+        val rule = rules.optJSONObject(key) ?: JSONObject().put("notify", false)
+        rules.put(key, rule.put("enabled", enabled).put("title", title.trim()).put("time", clock)
+            .put("weekdays", JSONArray(days.sorted())).put("prompts", JSONArray(prompts)))
+    }
+}
+
+@Composable fun ActivityEditor(b: Book, id: String?, close: () -> Unit) {
     val original = remember(id) { id?.let { b.prefs().getJSONObject("schedule").optJSONObject(it) } }
     var title by rememberSaveable { mutableStateOf(original?.optString("title").orEmpty()) }
     var clock by rememberSaveable { mutableStateOf(original?.optString("time") ?: "12:00") }
     var repeat by rememberSaveable { mutableStateOf((original?.weekdays() ?: everyDay).sorted().joinToString(",")) }
     val days = repeat.split(",").mapNotNull { it.toIntOrNull() }.toSet()
-    var scheduled by rememberSaveable { mutableStateOf(original?.optBoolean("enabled") ?: !smart) }
     var template by rememberSaveable { mutableStateOf("Custom") }
     var lines by rememberSaveable { mutableStateOf((original?.arr("prompts")?.texts().orEmpty()
         .ifEmpty { starters.getValue("Custom") }).joinToString("\n")) }
     val prompts = lines.lines().map { it.trim() }.filter { it.isNotEmpty() }
     val valid = title.isNotBlank() && title.trim().length <= 100 && days.isNotEmpty() &&
         prompts.size in 1..8 && prompts.all { it.length <= 100 } && prompts.distinct().size == prompts.size
-    Sheet(if (smart) "Workflow designer" else if (id == null) "New activity" else "Edit activity", close, closeLabel = "Cancel") {
+    Sheet(if (id == null) "New activity" else "Edit activity", close, closeLabel = "Cancel") {
         val focus=androidx.compose.ui.platform.LocalFocusManager.current
         val keyboard=androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-        if (smart) WorkflowDesigner(b.phoneModel) { goal, steps ->
-            if (title.isBlank()) title = goal.take(100)
-            lines = steps.joinToString("\n")
-        }
         if (id == null) {
             Caption("Start from a template")
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -112,26 +117,17 @@ data class ActivitySession(
             }
         }
         Field("Activity name", title, { title = it.take(100) })
-        if (smart) Toggle("Repeat on schedule", scheduled) { scheduled = it }
-        if (!smart || scheduled) {
-            ClockButton("Time", clock) { clock = it }
-            WeekdaySelector(days) { repeat = it.sorted().joinToString(",") }
-        }
+        ClockButton("Time", clock) { clock = it }
+        WeekdaySelector(days) { repeat = it.sorted().joinToString(",") }
         Field("Session prompts · one per line", lines, { lines = it }, false)
         if (prompts.size !in 1..8 || prompts.any { it.length > 100 } || prompts.distinct().size != prompts.size)
             Caption("Use 1–8 distinct prompts, up to 100 characters each.")
         Button(enabled = valid, onClick = {
-            val key = id ?: "activity-" + uid()
-            b.settings { prefs ->
-                val schedule = prefs.getJSONObject("schedule")
-                val rule = schedule.optJSONObject(key) ?: JSONObject().put("enabled", true).put("notify", false)
-                schedule.put(key, rule.put("enabled", scheduled).put("title", title.trim()).put("time", clock)
-                    .put("weekdays", JSONArray(days.sorted())).put("prompts", JSONArray(prompts)))
-            }
+            b.saveActivityRule(id, title, clock, days, prompts, original?.optBoolean("enabled") ?: true)
             focus.clearFocus()
             keyboard?.hide()
             close()
-        }) { Text(if (smart) "Save workflow" else if (id == null) "Create activity" else "Save changes") }
+        }) { Text(if (id == null) "Create activity" else "Save changes") }
     }
 }
 
@@ -149,17 +145,11 @@ data class ActivitySession(
     Screen {
         Action(backLabel, back)
         if (session == null) { Body("This activity is unavailable."); return@Screen }
-        Caption(nice(day, "EEEE, MMMM d, yyyy") + " · " + session.time)
+        Caption(nice(day, "EEEE, MMMM d, yyyy"))
         Heading(session.title)
-        Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
-            Box(Modifier.weight(1f)){StatusLine(
-                if(session.complete)"Completed" else if(stored.isEmpty())"Planned" else "In progress",
-                if(session.complete)R.drawable.ic_check else R.drawable.ic_clock)}
-            OutlinedButton(onClick={
-                val latest=b.get("session",date,id).takeIf { it.isNotEmpty() }?.let { ActivitySession.read(it) } ?: session
-                save(latest.copy(complete=!latest.complete))
-            }) { Text(if(session.complete)"Reopen session" else "Mark complete") }
-        }
+        StatusLine(if (session.complete) "Completed" else if (stored.isEmpty()) "Ready to start" else "In progress",
+            if (session.complete) R.drawable.ic_check else R.drawable.ic_activity)
+        RunProgress(session)
         session.prompts.forEachIndexed { i, prompt ->
             key(i) {
                 if (session.complete) {
@@ -180,12 +170,16 @@ data class ActivitySession(
                         }
                     },label={Text(prompt)},modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(10.dp))
                 }
+                if (i == 0 && !session.complete) RunAssistant(b, session, {
+                    b.get("session", date, id).takeIf { it.isNotEmpty() }?.let { ActivitySession.read(it) }
+                        ?: b.prefs().getJSONObject("schedule").optJSONObject(id)?.let { ActivitySession.fromRule(it) } ?: session
+                }, ::save)
             }
         }
-        if (!session.complete) RunAssistant(b, session, {
-            b.get("session", date, id).takeIf { it.isNotEmpty() }?.let { ActivitySession.read(it) }
-                ?: b.prefs().getJSONObject("schedule").optJSONObject(id)?.let { ActivitySession.fromRule(it) } ?: session
-        }, ::save)
+        OutlinedButton(onClick = {
+            val latest = b.get("session", date, id).takeIf { it.isNotEmpty() }?.let { ActivitySession.read(it) } ?: session
+            save(latest.copy(complete = !latest.complete))
+        }) { Text(if (session.complete) "Reopen session" else "Mark complete") }
         if (stored.isEmpty()) Action("Start session") { save(session) }
         if (stored.isNotEmpty()) {
             val saved by b.saved.collectAsState()

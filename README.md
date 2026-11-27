@@ -4,7 +4,7 @@ Pappap pairs the Marqicci daybook with a general-purpose workflow editor and a l
 
 ## Workflows
 
-Open **Today → Workflows → Design a workflow**. Enter a name and one instruction per line, pick a template, or describe a goal and tap **Propose steps**. Edit, reorder or remove the proposed lines before saving. Workflows run on demand by default. Turn on **Repeat on schedule** for a time and weekdays. A run belongs to the selected date, so reopening it resumes that day's answers.
+Open **Today → Workflows → Design a workflow**. Enter a name and add an instruction for each step. You can also open a template from the workflow library, or choose **Design from a goal → Propose steps**. Use a step’s options to move or remove it. **Save workflow** stays available at the bottom of the editor. Workflows run on demand by default. Turn on **Repeat on schedule** for a time and weekdays. A run belongs to the selected date, so reopening it resumes that day's answers.
 
 For example, create **Shift handoff** with three steps: “Shift notes”, “Summarize outstanding issues”, and “List the next checks”. Open a run, type your notes into the first field, then tap **Draft remaining steps**. The model works through empty fields in order and passes each draft to the next step. Review and edit the proposals, then tap **Apply to this run**. Discarding proposals preserves the original answers. Sessions also appear in the day's Markdown export.
 

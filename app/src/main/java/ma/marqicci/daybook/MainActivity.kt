@@ -220,7 +220,13 @@ private val tabIcons=listOf(R.drawable.ic_today,R.drawable.ic_calendar,R.drawabl
     var showOlder by rememberSaveable {mutableStateOf(false)}
     Screen {
         DayHeader(d,sorted.size,next?.time,next?.title)
-        OutlinedButton(onClick={open("workflows")}) { Mark(R.drawable.ic_activity,Modifier.size(18.dp));Spacer(Modifier.width(8.dp));Text("Workflows") }
+        FilledTonalButton(onClick = { open("workflows") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+            Mark(R.drawable.ic_activity, Modifier.size(19.dp))
+            Spacer(Modifier.width(10.dp))
+            Text("Workflows")
+            Spacer(Modifier.weight(1f))
+            Mark(R.drawable.ic_arrow, Modifier.size(18.dp))
+        }
         if(d!=current)Action("Return to today",reset)
         if(unfinished.isNotEmpty() || previous!=null){
             Heading("Pick up unfinished work")

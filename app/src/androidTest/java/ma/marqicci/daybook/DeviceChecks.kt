@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.app.NotificationManager
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.core.app.ApplicationProvider
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -40,15 +41,20 @@ class DeviceChecks {
     @Test fun onDemandAfterClearingWeekdays() {
         openStudio()
         ui.onNodeWithText("Design a workflow").performClick()
-        ui.onNodeWithText("Activity name").performScrollTo().performTextReplacement("On demand only")
+        ui.onNodeWithText("Workflow name").performScrollTo().performTextReplacement("On demand only")
+        ui.onNodeWithText("Step 1").performScrollTo().performTextReplacement("Field notes")
         ui.onNodeWithText("Repeat on schedule").performScrollTo().performClick()
         for (day in DayOfWeek.values()) {
             val name = day.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)
             ui.onNodeWithText(name).performScrollTo().performClick()
         }
         ui.onNodeWithText("Repeat on schedule").performScrollTo().performClick()
-        ui.onNodeWithText("Save workflow").assertIsEnabled()
-        ui.onNodeWithText("Cancel").performClick()
+        ui.onNodeWithText("Save workflow").assertIsEnabled().assertIsDisplayed().performClick()
+        val rules = ctx.book.prefs().getJSONObject("schedule")
+        val id = rules.namesList().single { rules.getJSONObject(it).optString("title") == "On demand only" }
+        Assert.assertFalse(rules.getJSONObject(id).getBoolean("enabled"))
+        Assert.assertEquals(everyDay, rules.getJSONObject(id).weekdays())
+        ctx.book.settings { it.getJSONObject("schedule").remove(id) }
     }
 
     @Test fun workflowStudioRoundTrip() {
@@ -56,13 +62,19 @@ class DeviceChecks {
         ui.waitUntil(10000) { book.ready.value }
         ui.onNodeWithText("Workflows").performScrollTo().performClick()
         ui.onNodeWithText("Design a workflow").performScrollTo().performClick()
-        ui.onNodeWithText("Activity name").performScrollTo().performTextReplacement("Shift handoff")
-        ui.onNodeWithText("Session prompts · one per line").performScrollTo()
-            .performTextReplacement("Shift notes\nExtract outstanding work\nList follow-up checks")
-        ui.onNodeWithText("Save workflow").performScrollTo().performClick()
-        ui.onNodeWithText("Open run · ", substring=true).performScrollTo().performClick()
+        ui.onNodeWithText("Workflow name").performScrollTo().performTextReplacement("Shift handoff")
+        ui.onNodeWithText("Step 1").performScrollTo().performTextReplacement("Shift notes")
+        ui.onNodeWithText("Add step").performScrollTo().performClick()
+        ui.onNodeWithText("Step 2").performScrollTo().performTextReplacement("Extract outstanding work")
+        ui.onNodeWithText("Add step").performScrollTo().performClick()
+        ui.onNodeWithText("Step 3").performScrollTo().performTextReplacement("List follow-up checks")
+        ui.onNodeWithText("Save workflow").assertIsDisplayed().performClick()
+        ui.onNodeWithContentDescription("Start run for Shift handoff").performScrollTo().performClick()
         ui.onNodeWithText("Shift notes").performScrollTo().performTextReplacement("Motor 3 needs alignment.")
-        ui.onNodeWithText("← Workflows").performScrollTo().performClick()
+        ui.activityRule.scenario.recreate()
+        ui.onNodeWithText("← Workflows").performScrollTo().assertIsDisplayed()
+        capture("run")
+        ui.onNodeWithText("← Workflows").performClick()
         val schedule = book.prefs().getJSONObject("schedule")
         val id = schedule.namesList().single { schedule.getJSONObject(it).optString("title") == "Shift handoff" }
         Assert.assertFalse(schedule.getJSONObject(id).getBoolean("enabled"))
@@ -110,23 +122,126 @@ class DeviceChecks {
         Assert.assertTrue("Model response was: " + reply, reply.contains("Paris", ignoreCase = true))
         ui.onNodeWithText("Workflows").performScrollTo().performClick()
         ui.onNodeWithText("Design a workflow").performScrollTo().performClick()
+        ui.onNodeWithText("Design from a goal").performScrollTo().performClick()
         ui.onNodeWithText("What should this workflow help you do?").performScrollTo()
             .performTextReplacement("Turn my meeting notes into a list of tasks with owners.")
         ui.onNodeWithText("Propose steps").performScrollTo().performClick()
         ui.waitUntil(180000) { ui.onAllNodesWithText("Use these steps").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("Use these steps").performScrollTo().performClick()
         ui.onNodeWithText("Cancel").performClick()
+        ui.onNodeWithText("Discard changes").performClick()
         val p = b.prefs().getJSONObject("schedule")
         val id = p.namesList().single { p.getJSONObject(it).optString("title") == "Shift handoff" }
         val date = today(b.prefs()).toString()
-        ui.onNodeWithText("Open run · ", substring = true).performScrollTo().performClick()
+        ui.onNodeWithContentDescription("Resume run for Shift handoff").performScrollTo().performClick()
         ui.onNodeWithText("Draft remaining steps").performScrollTo().performClick()
         ui.waitUntil(180000) { ui.onAllNodesWithText("Apply to this run").fetchSemanticsNodes().isNotEmpty() }
         val before = ActivitySession.read(b.get("session", date, id))
         Assert.assertTrue(before.answers.drop(1).all { it.isBlank() })
-        ui.onNodeWithText("Apply to this run").performScrollTo().performClick()
+        val edited = "Check alignment with the next shift."
+        ui.onNode(hasSetTextAction() and hasText("List follow-up checks") and hasAnyAncestor(isDialog()))
+            .performScrollTo().performTextReplacement(edited)
+        ui.activityRule.scenario.recreate()
+        ui.onNodeWithText(edited).assertExists()
+        ui.onNodeWithText("Discard").performClick()
+        ui.onNodeWithText("Keep editing").performClick()
+        ui.onNodeWithText("Apply to this run").assertIsDisplayed().performClick()
+        Assert.assertEquals(edited, ActivitySession.read(b.get("session", date, id)).answers.last())
         ui.waitUntil(5000) { ActivitySession.read(b.get("session", date, id)).answers.all { it.isNotBlank() } }
         Assert.assertEquals(before.answers.first(), ActivitySession.read(b.get("session", date, id)).answers.first())
+    }
+
+    @Test fun templateEditingSurvivesRecreation() {
+        openStudio()
+        ui.onNodeWithText("Browse templates").performScrollTo().performClick()
+        ui.onNodeWithText("Meeting").performScrollTo().performClick()
+        ui.onNodeWithText("Workflow name").performScrollTo().performTextReplacement("Weekly review")
+        ui.onNodeWithContentDescription("Options for step 3").performScrollTo().performClick()
+        ui.onNodeWithText("Move up").performClick()
+        ui.onNodeWithContentDescription("Options for step 3").performScrollTo().performClick()
+        ui.onNodeWithText("Remove step").performClick()
+        ui.onNodeWithText("Add step").performScrollTo().performClick()
+        ui.onNodeWithText("Step 3").performScrollTo().performTextReplacement("Meeting notes")
+        ui.onNodeWithText("Save workflow").assertIsNotEnabled()
+        ui.onNodeWithText("Give step 3 a distinct instruction.").assertIsDisplayed()
+        ui.onNodeWithText("Step 3").performTextReplacement("Ask for progress")
+        ui.activityRule.scenario.recreate()
+        ui.onNodeWithText("Weekly review").assertExists()
+        ui.onNodeWithText("Ask for progress").assertExists()
+        ui.onNodeWithText("Cancel").performClick()
+        ui.onNodeWithText("Keep editing").performClick()
+        ui.onNodeWithText("Save workflow").assertIsDisplayed().performClick()
+        val rules = ctx.book.prefs().getJSONObject("schedule")
+        val id = rules.namesList().single { rules.getJSONObject(it).optString("title") == "Weekly review" }
+        Assert.assertEquals(listOf("Meeting notes","List owners and next actions","Ask for progress"), rules.getJSONObject(id).arr("prompts").texts())
+        ui.onNodeWithTag("run-$id").performScrollTo().performClick()
+        ui.onNodeWithText("Meeting notes").performScrollTo().performTextReplacement("Friday delivery confirmed")
+        ui.onNodeWithText("Mark complete").performScrollTo().performClick()
+        ui.onNodeWithText("← Workflows").performScrollTo().performClick()
+        ui.onNodeWithContentDescription("View run for Weekly review").performScrollTo().performClick()
+        ui.onNodeWithText("Friday delivery confirmed").assertExists()
+        ui.onNodeWithText("Reopen session").performScrollTo().performClick()
+        ui.onNodeWithText("← Workflows").performScrollTo().performClick()
+        ui.onNodeWithContentDescription("Resume run for Weekly review").assertExists()
+    }
+
+    @Test fun editorLimitsAndDiscard() {
+        openStudio()
+        ui.onNodeWithText("Design a workflow").performScrollTo().performClick()
+        ui.onNodeWithText("Save workflow").assertIsNotEnabled()
+        ui.onNodeWithText("Workflow name").performScrollTo().performTextReplacement("Do not save this")
+        repeat(7) { ui.onNodeWithText("Add step").performScrollTo().performClick() }
+        ui.onNodeWithText("Add step").assertIsNotEnabled()
+        ui.onNodeWithText("Step 8").assertExists()
+        ui.onNodeWithContentDescription("Options for step 1").performScrollTo().performClick()
+        ui.onNodeWithText("Move up").assertIsNotEnabled()
+        ui.onNodeWithText("Move down").performClick()
+        ui.onNodeWithText("Cancel").performClick()
+        ui.onNodeWithText("Discard changes").performClick()
+        val rules = ctx.book.prefs().getJSONObject("schedule")
+        Assert.assertFalse(rules.namesList().any { rules.getJSONObject(it).optString("title") == "Do not save this" })
+    }
+
+    @Test fun librarySearchAndRecovery() {
+        val b = ctx.book
+        ui.waitUntil(10000) { b.ready.value }
+        val ids = (1..6).map { "activity-search-check-$it" }
+        try {
+            b.settings { prefs ->
+                val rules = prefs.getJSONObject("schedule")
+                ids.forEachIndexed { i, id ->
+                    rules.put(id, JSONObject().put("title", "Project " + (i + 1)).put("enabled", false)
+                        .put("notify", false).put("time", "12:00")
+                        .put("prompts",org.json.JSONArray(listOf("Notes", "Inspect motor ${i + 1}"))))
+                }
+            }
+            openStudio()
+            ui.onNodeWithText("Search workflows").performScrollTo().performTextReplacement("MOTOR 4")
+            ui.onNodeWithTag("run-" + ids[3]).assertExists()
+            ui.onNodeWithTag("run-" + ids[0]).assertDoesNotExist()
+            ui.onNodeWithText("Search workflows").performTextReplacement("no-such-flow")
+            ui.onNodeWithText("No workflows match", substring = true).assertExists()
+            ui.onNodeWithText("Clear search").performScrollTo().performClick()
+            ids.forEach { ui.onNodeWithTag("run-$it").assertExists() }
+        } finally { b.settings { prefs -> ids.forEach { prefs.getJSONObject("schedule").remove(it) } } }
+    }
+
+    @Test fun compactLargeTypeWorkflow() {
+        openStudio()
+        ui.onNodeWithText("Design a workflow").performScrollTo().performClick()
+        ui.onNodeWithText("Workflow name").performScrollTo().performTextReplacement("Daily discharge observations")
+        ui.onNodeWithText("Step 1").performScrollTo().performTextReplacement("Record readings")
+        ui.onNodeWithText("Add step").performScrollTo().performClick()
+        ui.onNodeWithText("Step 2").performScrollTo().performTextReplacement("Summarize deviations")
+        ui.activityRule.scenario.recreate()
+        ui.onNodeWithText("Save workflow").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        capture("workflow-large")
+        ui.onNodeWithText("Save workflow").performClick()
+        ui.onNodeWithContentDescription("Start run for Daily discharge observations").performScrollTo().performClick()
+        ui.onNodeWithText("Record readings").performScrollTo().performTextReplacement("24 V")
+        ui.onNodeWithText("1 of 2 steps filled").assertExists()
+        ui.onNodeWithText("Mark complete").performScrollTo().performClick()
+        ui.onNodeWithText("24 V").assertExists()
     }
 
     @Test fun verifyOfflineTransports(){

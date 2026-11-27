@@ -64,6 +64,10 @@ if [ "$api_level" -eq 35 ]; then
   adb shell am force-stop "$package"
   run_case realPhoneModelWorksOffline
 fi
+run_case templateEditingSurvivesRecreation
+run_case editorLimitsAndDiscard
+run_case librarySearchAndRecovery
+adb exec-out run-as "$package" cat cache/ui-run.png > build/ui-review/run.png
 run_case captureScreens
 for screen in today schedule brief journal focus; do
   adb exec-out run-as "$package" cat "cache/ui-$screen.png" > "build/ui-review/$screen.png"
@@ -73,6 +77,14 @@ adb shell settings put system font_scale 1.5
 adb shell am force-stop "$package"
 run_case largerDarkToday
 adb exec-out run-as "$package" cat cache/ui-dark-large.png > build/ui-review/dark-large.png
+adb shell wm size 720x1280
+adb shell wm density 320
+adb shell settings put system font_scale 2.0
+adb shell am force-stop "$package"
+run_case compactLargeTypeWorkflow
+adb exec-out run-as "$package" cat cache/ui-workflow-large.png > build/ui-review/workflow-large.png
+adb shell wm size reset
+adb shell wm density reset
 adb shell cmd uimode night no
 adb shell settings put system font_scale 1.0
 adb shell am force-stop "$package"
