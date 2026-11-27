@@ -17,6 +17,7 @@ import org.junit.runner.RunWith
 import org.threeten.bp.*
 import org.json.JSONObject
 import java.util.Locale
+import kotlinx.coroutines.asCoroutineDispatcher
 import org.threeten.bp.format.TextStyle
 
 @RunWith(AndroidJUnit4::class)
@@ -108,6 +109,38 @@ class DeviceChecks {
         Assert.assertTrue(runCatching { readProposedSteps("1. Same\n2. Same") }.isFailure)
     }
 
+    @Test fun cancelledInstallCanRetry() {
+        val directory = java.nio.file.Files.createTempDirectory(ctx.cacheDir.toPath(), "model-cancel-").toFile()
+        val context = object : android.content.ContextWrapper(ctx) {
+            override fun getNoBackupFilesDir() = directory
+        }
+        val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
+        val release = java.util.concurrent.CountDownLatch(1)
+        val dispatcher = executor.asCoroutineDispatcher()
+        val invalid = java.io.File(directory, "incomplete.gguf").apply { writeText("incomplete") }
+        try {
+            executor.execute { release.await(10, java.util.concurrent.TimeUnit.SECONDS) }
+            val model = PhoneModel(context, dispatcher)
+            ui.runOnIdle {
+                model.install(Uri.fromFile(invalid))
+                Assert.assertEquals(0, model.status.value.copiedMB)
+                model.cancelInstall()
+            }
+            release.countDown()
+            ui.waitUntil(10000) { model.status.value.copiedMB == null }
+            Assert.assertFalse(model.status.value.ready)
+            Assert.assertEquals("", model.status.value.error)
+            ui.runOnIdle { model.install(Uri.fromFile(invalid)) }
+            ui.waitUntil(10000) { model.status.value.error.contains("verification failed") }
+            Assert.assertFalse(java.io.File(directory, "smollm2-360m-q4km.gguf.part").exists())
+        } finally {
+            release.countDown()
+            dispatcher.close()
+            invalid.delete()
+            directory.delete()
+        }
+    }
+
     @Test fun realPhoneModelWorksOffline() {
         val b = ctx.book
         ui.waitUntil(10000) { b.ready.value }
@@ -129,8 +162,12 @@ class DeviceChecks {
         ui.onNodeWithText("Workflows").performScrollTo().performClick()
         ui.onNodeWithText("Design a workflow").performScrollTo().performClick()
         ui.onNodeWithText("Design from a goal").performScrollTo().performClick()
-        ui.onNodeWithText("What should this workflow help you do?").performScrollTo()
-            .performTextReplacement("Turn my meeting notes into a list of tasks with owners.")
+        val goal = ui.onNodeWithText("What should this workflow help you do?")
+        goal.performScrollTo().performTextReplacement("Organize my reading for an exam.")
+        ui.onNodeWithText("Propose steps").performScrollTo().performClick()
+        goal.performScrollTo().performTextReplacement("Turn my meeting notes into a list of tasks with owners.")
+        ui.waitUntil(30000) { ui.onAllNodesWithText("Propose steps").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText("Use these steps").assertDoesNotExist()
         ui.onNodeWithText("Propose steps").performScrollTo().performClick()
         ui.waitUntil(180000) { ui.onAllNodesWithText("Use these steps").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("Use these steps").performScrollTo().performClick()
@@ -498,7 +535,8 @@ class DeviceChecks {
         val rule=ActivityTime("lab","Lab",LocalTime.of(9,0),null,true,setOf(1,5))
         Assert.assertEquals(LocalDate.of(2026,11,30),rule.next(after)!!.toLocalDate())
         Assert.assertEquals(LocalDate.of(2026,11,28),rule.copy(weekdays=JSONObject().weekdays()).next(after)!!.toLocalDate())
-        val legacy=ActivitySession.fromRule(JSONObject().put("title","Daily").put("time","09:00"))
+        val legacy=ActivitySession.fromRule(JSONObject().put("title","Daily").put("time","09:00"), after.toLocalDate())
+        Assert.assertTrue(legacy.scheduled)
         Assert.assertEquals(listOf("Notes","Next step"),legacy.prompts)
     }
 

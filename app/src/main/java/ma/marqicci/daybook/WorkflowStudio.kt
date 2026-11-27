@@ -42,15 +42,18 @@ fun readProposedSteps(output: String): List<String> {
     val scope = rememberCoroutineScope()
     var lastSaved by rememberSaveable { mutableStateOf<String?>(null) }
     val sessions = b.rows("session", day.toString()).associate { it.item to ActivitySession.read(it.body) }
-    val workflows = rules.namesList().filter { it.startsWith("activity-") }
+    fun titleFor(id: String) = sessions[id]?.title ?: rules.getJSONObject(id).getString("title")
+    val workflows = (rules.namesList() + sessions.keys).distinct().filter { it.startsWith("activity-") }
         .sortedWith(compareBy<String> { it != lastSaved }.thenBy { when (sessions[it]?.complete) { false -> 0; null -> 1; true -> 2 } }
-            .thenBy(String.CASE_INSENSITIVE_ORDER) { rules.getJSONObject(it).getString("title") }.thenBy { it })
+            .thenBy(String.CASE_INSENSITIVE_ORDER) { titleFor(it) }.thenBy { it })
     var query by rememberSaveable { mutableStateOf("") }
     var templates by rememberSaveable { mutableStateOf(false) }
     val filter = if (workflows.size >= 5) query.trim() else ""
     val matching = workflows.filter { id ->
-        val rule = rules.getJSONObject(id)
-        rule.getString("title").contains(filter, true) || rule.arr("prompts").texts().any { it.contains(filter, true) }
+        val rule = rules.optJSONObject(id)
+        val run = sessions[id]
+        filter.isEmpty() || titleFor(id).contains(filter, true) || run?.prompts.orEmpty().any { it.contains(filter, true) } ||
+            (rule != null && (rule.getString("title").contains(filter, true) || rule.arr("prompts").texts().any { it.contains(filter, true) }))
     }
     if (editor != null) {
         val key = editor
@@ -86,23 +89,30 @@ fun readProposedSteps(output: String): List<String> {
             }
             if (matching.isEmpty()) Body("No workflows match “$filter”.")
             matching.forEach { id ->
-                val rule = rules.getJSONObject(id)
+                val rule = rules.optJSONObject(id)
                 val session = sessions[id]
-                val title = rule.getString("title")
-                val steps = session?.prompts ?: rule.arr("prompts").texts()
+                val title = titleFor(id)
+                val steps = rule?.arr("prompts")?.texts().orEmpty()
                 val statusLabel = when (session?.complete) { true -> "Completed"; false -> "In progress"; null -> "Ready to start" }
                 val action = when (session?.complete) { true -> "View run"; false -> "Resume run"; null -> "Start run" }
                 CardBox {
                     StatusLine(statusLabel, if (session?.complete == true) R.drawable.ic_check else R.drawable.ic_activity)
                     Heading(title)
-                    Caption(if (rule.optBoolean("enabled")) describeDays(rule.weekdays()) + " · " + rule.getString("time") else "On demand")
+                    Caption(when {
+                        session != null -> if (session.scheduled) "Scheduled · " + session.time else "On demand"
+                        rule != null && rule.optBoolean("enabled") -> describeDays(rule.weekdays()) + " · " + rule.getString("time")
+                        else -> "On demand"
+                    })
                     if (session != null) RunProgress(session) else if (steps.isNotEmpty()) {
                         Caption("${steps.size} ${if (steps.size == 1) "step" else "steps"} · " + steps.first())
                     }
-                    Button(onClick = { open(id) }, modifier = Modifier.fillMaxWidth().testTag("run-$id")
+                    Button(onClick = { if (b.startWorkflow(day, id)) open(id) }, modifier = Modifier.fillMaxWidth().testTag("run-$id")
                         .semantics { contentDescription = "$action for $title" }) { Text("$action · " + nice(day, "MMM d")) }
-                    TextButton(onClick = { setEditor(id) }, modifier = Modifier.semantics { contentDescription = "Edit $title" }) {
-                        Text("Edit workflow")
+                    if (rule != null) {
+                        val definitionTitle = rule.getString("title")
+                        TextButton(onClick = { setEditor(id) }, modifier = Modifier.semantics { contentDescription = "Edit $definitionTitle" }) {
+                            Text(if (definitionTitle == title) "Edit workflow" else "Edit workflow · $definitionTitle")
+                        }
                     }
                 }
             }
@@ -172,7 +182,14 @@ fun readProposedSteps(output: String): List<String> {
     var previewGoal by rememberSaveable { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val status by model.status.collectAsState()
-    Field("What should this workflow help you do?", goal, { onGoal(it.take(500)) }, false)
+    Field("What should this workflow help you do?", goal, { input ->
+        val next = input.take(500)
+        if (next != goal) {
+            job?.cancel()
+            error = ""
+            onGoal(next)
+        }
+    }, false)
     if (status.ready) {
         Button(enabled = goal.isNotBlank() && job == null, onClick = {
             val request = goal.trim()

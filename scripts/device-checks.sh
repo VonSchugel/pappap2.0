@@ -61,6 +61,7 @@ python -c 'from pathlib import Path; assert Path("build/ui-review/keyboard.png")
 run_case onDemandAfterClearingWeekdays
 run_case workflowStudioRoundTrip
 run_case workflowChainingAndValidation
+run_case cancelledInstallCanRetry
 if [ "$api_level" -eq 35 ]; then
   # The host stages the same pinned weights as the app's setup screen.
   # Inference and the reviewed two-step run both execute on the offline Android guest.

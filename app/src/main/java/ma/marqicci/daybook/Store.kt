@@ -99,6 +99,13 @@ class Book(val ctx:Context){
         state.value=next
     }
     fun put(s:String,d:String,i:String,v:String) = edit(listOf(Page(s,d,i,v)))
+    @Synchronized fun startWorkflow(day: LocalDate, id: String): Boolean {
+        val date = day.toString()
+        if (get("session", date, id).isNotEmpty()) return true
+        val rule = prefs().getJSONObject("schedule").optJSONObject(id) ?: return false
+        put("session", date, id, ActivitySession.fromRule(rule, day).json())
+        return true
+    }
     fun remove(p:Page)=edit(removals=listOf(p))
     fun flush(){ writer.submit { }.get() }
     @Synchronized fun settings(fn:(JSONObject)->Unit){

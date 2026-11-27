@@ -20,19 +20,20 @@ private const val DOWNLOAD = "https://huggingface.co/bartowski/SmolLM2-360M-Inst
 private const val MODEL_HASH = "2fa3f013dcdd7b99f9b237717fa0b12d75bbb89984cc1274be1471a465bac9c2"
 data class ModelStatus(val ready: Boolean, val copiedMB: Int? = null, val error: String = "")
 
-class PhoneModel(private val context: Context) {
+class PhoneModel(private val context: Context, ioDispatcher: CoroutineDispatcher = Dispatchers.IO) {
     private val file = File(context.noBackupFilesDir, "smollm2-360m-q4km.gguf")
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val inference = Mutex()
     private var transfer: Job? = null
     val supported = Process.is64Bit()
     val status = MutableStateFlow(ModelStatus(file.isFile))
 
     // Called on the main thread. The transfer survives a rotation or tab change.
-    fun install(uri: Uri? = null) {
-        if (!supported || status.value.ready || transfer?.isCompleted == false) return
+    @Synchronized fun install(uri: Uri? = null) {
+        if (!supported || status.value.ready || transfer != null) return
         status.value = ModelStatus(false, 0)
-        transfer = scope.launch {
+        var failure = ""
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             val part = File(file.parentFile, file.name + ".part")
             var connection: HttpsURLConnection? = null
             try {
@@ -69,19 +70,26 @@ class PhoneModel(private val context: Context) {
                 check(digest == MODEL_HASH) { "File verification failed. Download again or choose the matching Q4_K_M file." }
                 ensureActive()
                 Files.move(part.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE)
-                status.value = ModelStatus(true)
             } catch (e: CancellationException) {
-                status.value = ModelStatus(file.isFile)
                 throw e
             } catch (e: Exception) {
-                status.value = ModelStatus(file.isFile, error = e.message ?: "Model installation failed.")
+                failure = e.message ?: "Model installation failed."
             } finally {
                 connection?.disconnect()
                 part.delete()
             }
         }
+        transfer = job
+        // Completion also runs when the job is cancelled before its first instruction.
+        job.invokeOnCompletion { cause ->
+            synchronized(this) {
+                transfer = null
+                status.value = ModelStatus(file.isFile, error = if (cause is CancellationException) "" else failure)
+            }
+        }
+        job.start()
     }
-    fun cancelInstall() { transfer?.cancel() }
+    @Synchronized fun cancelInstall() { transfer?.cancel() }
 
     suspend fun generate(instruction: String, input: String, limit: Int = 140, planning: Boolean = false): String = inference.withLock {
         check(supported && file.isFile) { "Install the phone model in Workflows first." }

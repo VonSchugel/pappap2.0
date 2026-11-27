@@ -53,9 +53,10 @@ data class ActivitySession(
         .put("complete", complete).put("scheduled", scheduled).toString()
 
     companion object {
-        fun fromRule(rule: JSONObject): ActivitySession {
+        fun fromRule(rule: JSONObject, day: LocalDate): ActivitySession {
             val prompts = rule.arr("prompts").texts().ifEmpty { starters.getValue("Custom") }
-            return ActivitySession(rule.getString("title"), rule.getString("time"), prompts, prompts.map { "" }, false, rule.optBoolean("enabled", true))
+            return ActivitySession(rule.getString("title"), rule.getString("time"), prompts, prompts.map { "" }, false,
+                rule.optBoolean("enabled", true) && day.dayOfWeek.value in rule.weekdays())
         }
 
         fun read(text: String): ActivitySession {
@@ -139,7 +140,7 @@ internal fun Book.saveActivityRule(id: String?, title: String, clock: String, da
     val rule = b.prefs().getJSONObject("schedule").optJSONObject(id)
     val session = when {
         stored.isNotBlank() -> ActivitySession.read(stored)
-        rule != null -> ActivitySession.fromRule(rule)
+        rule != null -> ActivitySession.fromRule(rule, day)
         else -> null
     }
     fun save(value: ActivitySession) = b.put("session", date, id, value.json())
@@ -173,7 +174,7 @@ internal fun Book.saveActivityRule(id: String?, title: String, clock: String, da
                 }
                 if (i == 0 && !session.complete) RunAssistant(b, session, {
                     b.get("session", date, id).takeIf { it.isNotEmpty() }?.let { ActivitySession.read(it) }
-                        ?: b.prefs().getJSONObject("schedule").optJSONObject(id)?.let { ActivitySession.fromRule(it) } ?: session
+                        ?: b.prefs().getJSONObject("schedule").optJSONObject(id)?.let { ActivitySession.fromRule(it, day) } ?: session
                 }, ::save)
             }
         }
@@ -181,7 +182,7 @@ internal fun Book.saveActivityRule(id: String?, title: String, clock: String, da
             val latest = b.get("session", date, id).takeIf { it.isNotEmpty() }?.let { ActivitySession.read(it) } ?: session
             save(latest.copy(complete = !latest.complete))
         }) { Text(if (session.complete) "Reopen session" else "Mark complete") }
-        if (stored.isEmpty()) Action("Start session") { save(session) }
+        if (stored.isEmpty()) Action("Start session") { b.startWorkflow(day, id) }
         if (stored.isNotEmpty()) {
             val saved by b.saved.collectAsState()
             Caption(if (b.error.value.isNotEmpty()) b.error.value else if (saved >= b.queued) "Saved on this device" else "Saving…")
