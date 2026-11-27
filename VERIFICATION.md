@@ -1,5 +1,18 @@
 # Verification record
 
+## Pappap 2.0.2 · 27 November 2026
+
+Passed 36 Android 8 checks, 37 Android 15 checks and 29 server tests. The n8n clock also published a Tech Brief while the phone app was closed. [Build and preview APK](https://github.com/VonSchugel/pappap2.0/actions/runs/46068640064)
+
+| Regression | Verified behavior |
+| --- | --- |
+| Leave a new run before typing | Tapping Start stores the dated run immediately. Returning after activity recreation offers Resume. Starting outside the workflow’s scheduled weekdays produces an on-demand run in the journal export. |
+| Rename or remove a workflow definition | A saved run remains searchable using its original step text, and opens with its original title and answer. Removing the definition preserves access to that run on its date. |
+| Cancel model installation before copying starts | An immediate cancellation clears the progress indicator. A subsequent import runs file verification and cleans up its temporary file. |
+| Change a goal or stop drafting | On an offline Android 15 emulator, editing a goal cancelled the first proposal. Stopping an answer draft preserved the saved answers, and a fresh request completed successfully. |
+
+The start and history tests failed on both Android versions against the previous app code. The device runs used x86-64 emulators. Performance on physical ARM handsets remains unmeasured. [Before the fixes](https://github.com/VonSchugel/pappap2.0/actions/runs/46040315689) · [Android 8 log](https://github.com/VonSchugel/pappap2.0/actions/runs/46068640064/job/140739964496) · [Android 15 log](https://github.com/VonSchugel/pappap2.0/actions/runs/46068640064/job/140739964456)
+
 ## Pappap 2.0.1 · 27 November 2026
 
 All 33 Android 8 checks and 34 Android 15 checks passed. The server passed 29 tests, and the n8n clock published a Tech Brief with the app closed. Both APK signatures verified and the preview launched alongside the standard build. [Build and APKs](https://github.com/VonSchugel/pappap2.0/actions/runs/46033224012)
