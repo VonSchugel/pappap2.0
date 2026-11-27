@@ -52,6 +52,12 @@ run_case captureWorkflowJourney
 for screen in studio designer; do
   adb exec-out run-as "$package" cat "cache/ui-$screen.png" > "build/ui-review/$screen.png"
 done
+adb shell settings put secure show_ime_with_hard_keyboard 1
+adb shell settings get secure default_input_method
+run_case saveWithKeyboardVisible
+if adb shell run-as "$package" test -f cache/ui-keyboard.png; then
+  adb exec-out run-as "$package" cat cache/ui-keyboard.png > build/ui-review/keyboard.png
+fi
 run_case onDemandAfterClearingWeekdays
 run_case workflowStudioRoundTrip
 run_case workflowChainingAndValidation
@@ -70,8 +76,6 @@ fi
 run_case templateEditingSurvivesRecreation
 run_case editorLimitsAndDiscard
 run_case librarySearchAndRecovery
-adb shell settings put secure show_ime_with_hard_keyboard 1
-run_case saveWithKeyboardVisible
 run_case landscapeEditorKeepsSteps
 adb exec-out run-as "$package" cat cache/ui-library.png > build/ui-review/library.png
 adb exec-out run-as "$package" cat cache/ui-run.png > build/ui-review/run.png

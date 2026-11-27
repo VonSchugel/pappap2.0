@@ -19,7 +19,7 @@ jobs:
             target: google_apis
             profile: pixel_2
           - api: 35
-            target: default
+            target: google_apis
             profile: pixel_6
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -69,7 +69,7 @@ jobs:
           arch: x86_64
           target: ${{ matrix.target }}
           profile: ${{ matrix.profile }}
-          ram-size: 2048M
+          ram-size: 3072M
           script: cd "$BOOK_DIR" && bash scripts/device-checks.sh
       - name: Save emulator screenshots
         if: ${{ !cancelled() }}
@@ -87,7 +87,7 @@ jobs:
           import base64, io, pathlib
           from PIL import Image
           root = pathlib.Path("build/ui-review")
-          for label, names in [("tabs", ["today","schedule","brief","journal"]), ("writing", ["focus","dark-large"]), ("workflows", ["studio","designer","library","run","workflow-large"])]:
+          for label, names in [("tabs", ["today","schedule","brief","journal"]), ("writing", ["focus","dark-large"]), ("keyboard", ["keyboard"]), ("workflows", ["studio","designer","library","run","workflow-large"])]:
               screens = []
               for name in names:
                   path = root / (name + ".png")

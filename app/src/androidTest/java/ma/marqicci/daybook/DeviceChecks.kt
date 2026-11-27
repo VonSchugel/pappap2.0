@@ -195,16 +195,41 @@ class DeviceChecks {
     @Test fun saveWithKeyboardVisible() {
         openStudio()
         ui.onNodeWithText("Design a workflow").performClick()
-        ui.onNodeWithText("Workflow name").performScrollTo().performClick().performTextInput("Keyboard capture")
-        ui.onNodeWithText("Step 1").performScrollTo().performClick().performTextInput("Type notes")
-        ui.waitUntil(10000) {
-            ui.runOnUiThread {
-                val insets = androidx.core.view.ViewCompat.getRootWindowInsets(ui.activity.window.decorView)
-                insets?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true
-            }
+        val name = ui.onNodeWithText("Workflow name")
+        name.performScrollTo().performTouchInput { click() }
+        name.assertIsFocused().performTextInput("Keyboard capture")
+        val step = ui.onNodeWithText("Step 1")
+        step.performScrollTo().performTouchInput { click() }
+        step.assertIsFocused().performTextInput("Type notes")
+        val automation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
+        fun keyboardVisible() = ui.runOnUiThread {
+            val decor = ui.activity.window.decorView
+            val insets = androidx.core.view.ViewCompat.getRootWindowInsets(decor)
+            decor.hasWindowFocus() && insets?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true
         }
-        ui.onNodeWithText("Save workflow").assertIsDisplayed().performTouchInput { click() }
+        try {
+            ui.waitUntil(15000) { keyboardVisible() }
+        } catch (failure: Throwable) {
+            val diagnostics = automation.executeShellCommand("dumpsys input_method")
+            val state = android.os.ParcelFileDescriptor.AutoCloseInputStream(diagnostics).bufferedReader().useLines { lines ->
+                lines.filter { it.contains("mCurFocusedWindow=") || it.contains("mInputShown=") ||
+                    it.contains("mCurMethodId=") || it.contains("mShowRequested=") }.take(12).joinToString("\n")
+            }
+            throw AssertionError("The system keyboard did not open after tapping Step 1.\n$state", failure)
+        }
+        val save = ui.onNodeWithText("Save workflow")
+        save.assertIsDisplayed().assertIsEnabled()
+        val screenshot = checkNotNull(automation.takeScreenshot())
+        java.io.File(ctx.cacheDir, "ui-keyboard.png").outputStream().use {
+            check(screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+        }
+        screenshot.recycle()
+        save.performTouchInput { click() }
         ui.onNodeWithContentDescription("Start run for Keyboard capture").assertExists()
+        ctx.book.settings { prefs ->
+            val rules = prefs.getJSONObject("schedule")
+            rules.remove(rules.namesList().single { rules.getJSONObject(it).optString("title") == "Keyboard capture" })
+        }
     }
 
     @Test fun landscapeEditorKeepsSteps() {
