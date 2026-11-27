@@ -178,6 +178,10 @@ class DeviceChecks {
         val date = today(b.prefs()).toString()
         ui.onNodeWithContentDescription("Resume run for Shift handoff").performScrollTo().performClick()
         ui.onNodeWithText("Draft remaining steps").performScrollTo().performClick()
+        ui.onNodeWithText("Stop generation").performScrollTo().performClick()
+        ui.waitUntil(30000) { ui.onAllNodesWithText("Draft remaining steps").fetchSemanticsNodes().isNotEmpty() }
+        Assert.assertTrue(ActivitySession.read(b.get("session", date, id)).answers.drop(1).all { it.isBlank() })
+        ui.onNodeWithText("Draft remaining steps").performScrollTo().performClick()
         ui.waitUntil(180000) { ui.onAllNodesWithText("Apply to this run").fetchSemanticsNodes().isNotEmpty() }
         val before = ActivitySession.read(b.get("session", date, id))
         Assert.assertTrue(before.answers.drop(1).all { it.isBlank() })

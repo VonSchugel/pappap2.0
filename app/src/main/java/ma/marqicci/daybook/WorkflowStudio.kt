@@ -193,16 +193,20 @@ fun readProposedSteps(output: String): List<String> {
     if (status.ready) {
         Button(enabled = goal.isNotBlank() && job == null, onClick = {
             val request = goal.trim()
-            job = scope.launch {
+            val task = scope.launch {
                 try {
                     error = ""
                     val result = model.generate("Design a repeatable workflow. Return exactly three short numbered instructions, one per line. First collect the user's notes, then transform them, then produce a useful result. No introduction.", request, limit = 200, planning = true)
                     preview = readProposedSteps(result).joinToString("\n")
                     previewGoal = request
                 } catch (e: CancellationException) { throw e }
-                catch (e: Exception) { error = e.message ?: "Could not draft the workflow." }
-                finally { job = null }
+                catch (e: Exception) {
+                    ensureActive()
+                    error = e.message ?: "Could not draft the workflow."
+                }
             }
+            job = task
+            task.invokeOnCompletion { if (job === task) job = null }
         }) { Text(if (job == null) "Propose steps" else "Drafting on phone…") }
         if (job != null) Action("Stop drafting") { job?.cancel() }
     } else Action("Set up model to propose steps") { setup = true }
@@ -251,15 +255,19 @@ suspend fun draftRemaining(session: ActivitySession, onStep: (Int) -> Unit, gene
             Action("Stop generation") { job?.cancel() }
         } else Button(enabled = session.answers.first().isNotBlank() && proposed == null, onClick = {
             sourceRevision = identity(session.json())
-            job = scope.launch {
+            val task = scope.launch {
                 try {
                     message = ""
                     val result = draftRemaining(session, { step = it }) { instruction, input -> model.generate(instruction, input) }
                     proposed = ArrayList(result.answers.mapIndexed { i, value -> value.takeIf { session.answers[i].isBlank() } })
                 } catch (e: CancellationException) { throw e }
-                catch (e: Exception) { message = e.message ?: "Generation failed. Your notes are saved." }
-                finally { job = null }
+                catch (e: Exception) {
+                    ensureActive()
+                    message = e.message ?: "Generation failed. Your notes are saved."
+                }
             }
+            job = task
+            task.invokeOnCompletion { if (job === task) job = null }
         }) { Text("Draft remaining steps") }
         if (message.isNotBlank()) Caption(message)
     }
