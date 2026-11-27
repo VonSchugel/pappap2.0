@@ -197,10 +197,11 @@ class DeviceChecks {
         ui.onNodeWithText("Design a workflow").performClick()
         ui.onNodeWithText("Workflow name").performScrollTo().performClick().performTextInput("Keyboard capture")
         ui.onNodeWithText("Step 1").performScrollTo().performClick().performTextInput("Type notes")
-        val automation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
         ui.waitUntil(10000) {
-            android.os.ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand("dumpsys input_method"))
-                .bufferedReader().use { lines -> lines.lineSequence().any { it.contains("InputShown=true", ignoreCase = true) } }
+            ui.runOnUiThread {
+                val insets = androidx.core.view.ViewCompat.getRootWindowInsets(ui.activity.window.decorView)
+                insets?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true
+            }
         }
         ui.onNodeWithText("Save workflow").assertIsDisplayed().performTouchInput { click() }
         ui.onNodeWithContentDescription("Start run for Keyboard capture").assertExists()

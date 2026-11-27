@@ -25,13 +25,16 @@ if [ "$api_level" -eq 26 ]; then
   adb shell settings put global airplane_mode_radios cell,bluetooth,wifi,nfc,wimax
   adb shell settings put global airplane_mode_on 1
   adb shell am broadcast -a android.intent.action.AIRPLANE_MODE --ez state true
-  adb emu gsm data unregistered
   for interface in wlan0 eth0 rmnet0; do
     if adb shell ip link show "$interface" >/dev/null 2>&1; then
       adb shell ip link set "$interface" down
     fi
   done
+else
+  adb shell cmd connectivity airplane-mode enable
 fi
+# Keep a late-starting virtual modem from reconnecting after the first svc command.
+adb emu gsm data unregistered
 for radio in wifi data; do
   echo "Disabling $radio on the test emulator"
   for attempt in 1 2 3; do
