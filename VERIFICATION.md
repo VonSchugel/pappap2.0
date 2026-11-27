@@ -1,5 +1,24 @@
 # Verification record
 
+## Pappap 2.0.1 · 27 November 2026
+
+All 33 Android 8 checks and 34 Android 15 checks passed. The server passed 29 tests, and the n8n clock published a Tech Brief with the app closed. Both APK signatures verified and the preview launched alongside the standard build. [Build and APKs](https://github.com/VonSchugel/pappap2.0/actions/runs/46033224012)
+
+| User task | Evidence |
+| --- | --- |
+| Create and schedule a workflow | Created a workflow from scratch and from a template. Moved and removed steps, reached the eight-step limit and corrected a duplicate. Clearing all weekdays and switching back to on demand now permits saving. [Failing regression before the fix](https://github.com/VonSchugel/pappap2.0/actions/runs/46000391309) |
+| Edit with the keyboard open | Tapped a text field through Android, verified the system keyboard was visible, renamed the workflow, tapped Save and found the saved workflow in the library. |
+| Recover an edit | Recreated the activity during template editing and answer review. Verified the edited content survived. Exercised keep, discard, and save. |
+| Find and resume work | Searched names and step text, recovered from an empty result, edited a filtered workflow, then completed and reopened a dated run. |
+| Use a compact screen | Exercised landscape and a 360 dp wide portrait screen in dark mode at 200% font scale. Confirmed step content and the Save action remained reachable. |
+| Run a phone model offline | On Android 15, rejected a corrupt model file, installed the pinned weights and ran SmolLM2-360M with networking disabled. Generated workflow steps, chained two drafts and verified that applying an edited proposal retained the user's first answer. |
+
+Color calculations for the workflow palette gave a contrast ratio of 6.51 to 1 for muted text on the light page and 10.39 to 1 on the dark page. The enabled primary button label measured 8.20 to 1 in light mode and 7.70 to 1 in dark mode.
+
+The device runs used x86-64 emulators. Physical ARM handset performance, TalkBack navigation and task completion with human participants remain unmeasured.
+
+[Android 8 device log](https://github.com/VonSchugel/pappap2.0/actions/runs/46033224012/job/140622027469) · [Android 15 device log](https://github.com/VonSchugel/pappap2.0/actions/runs/46033224012/job/140622027696) · [Server and scheduler log](https://github.com/VonSchugel/pappap2.0/actions/runs/46033224012/job/140622027238)
+
 ## Version 0.3.1 · 26 November 2026
 
 All 23 Android instrumentation checks passed on each of two emulators, Android 8 (API 26) and Android 15 (API 35). All 29 server tests passed. Both APK signatures verified, and the preview launched alongside the standard app. The n8n clock published a Tech Brief with the Android client closed. [Final build and artifacts](https://github.com/VonSchugel/pappap/actions/runs/45808976958) · [Initial run with failing regressions](https://github.com/VonSchugel/pappap/actions/runs/45745673175)
