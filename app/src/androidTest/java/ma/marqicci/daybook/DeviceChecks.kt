@@ -202,11 +202,15 @@ class DeviceChecks {
         openStudio()
         ui.onNodeWithText("Browse templates").performScrollTo().performClick()
         ui.onNodeWithText("Meeting").performScrollTo().performClick()
+        fun chooseStepAction(label: String) {
+            ui.onNodeWithContentDescription("Options for step 3").performScrollTo().assertIsDisplayed().performClick()
+            ui.waitUntil(5000) { ui.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
+            ui.onNodeWithText(label).assertIsDisplayed().performClick()
+            ui.waitUntil(5000) { ui.onAllNodesWithText(label).fetchSemanticsNodes().isEmpty() }
+        }
+        chooseStepAction("Move up")
+        chooseStepAction("Remove step")
         ui.onNodeWithText("Workflow name").performScrollTo().performTextReplacement("Weekly review")
-        ui.onNodeWithContentDescription("Options for step 3").performScrollTo().performClick()
-        ui.onNodeWithText("Move up").performClick()
-        ui.onNodeWithContentDescription("Options for step 3").performScrollTo().performClick()
-        ui.onNodeWithText("Remove step").performClick()
         ui.onNodeWithText("Add step").performScrollTo().performClick()
         ui.onNodeWithText("Step 3").performScrollTo().performTextReplacement("Meeting notes")
         ui.onNodeWithText("Save workflow").assertIsNotEnabled()
