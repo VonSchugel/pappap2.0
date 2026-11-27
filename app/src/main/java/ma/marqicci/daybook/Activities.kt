@@ -79,7 +79,7 @@ data class ActivitySession(
     if (days.isEmpty()) Caption("Select at least one day.")
 }
 
-internal fun Book.saveActivityRule(id: String?, title: String, clock: String, days: Set<Int>, prompts: List<String>, enabled: Boolean) {
+internal fun Book.saveActivityRule(id: String?, title: String, clock: String, days: Set<Int>, prompts: List<String>, enabled: Boolean): String {
     val key = id ?: "activity-" + uid()
     settings { prefs ->
         val rules = prefs.getJSONObject("schedule")
@@ -87,6 +87,7 @@ internal fun Book.saveActivityRule(id: String?, title: String, clock: String, da
         rules.put(key, rule.put("enabled", enabled).put("title", title.trim()).put("time", clock)
             .put("weekdays", JSONArray(days.sorted())).put("prompts", JSONArray(prompts)))
     }
+    return key
 }
 
 @Composable fun ActivityEditor(b: Book, id: String?, close: () -> Unit) {

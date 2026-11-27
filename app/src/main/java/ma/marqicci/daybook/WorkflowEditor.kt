@@ -35,7 +35,7 @@ private fun workflowError(title: String, steps: List<String>, scheduled: Boolean
     return if (scheduled && days.isEmpty()) "Choose a weekday or turn off the schedule." else null
 }
 
-@Composable internal fun WorkflowEditor(b: Book, id: String?, preset: String?, close: () -> Unit) {
+@Composable internal fun WorkflowEditor(b: Book, id: String?, preset: String?, close: () -> Unit, onSaved: (String) -> Unit) {
     val original = remember(id) { id?.let { b.prefs().getJSONObject("schedule").optJSONObject(it) } }
     val initialTitle = original?.optString("title") ?: preset.orEmpty()
     val initialSteps = remember(id, preset) {
@@ -132,9 +132,9 @@ private fun workflowError(title: String, steps: List<String>, scheduled: Boolean
                     if (error != null) Text(error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                         style = MaterialTheme.typography.bodySmall, color = muted)
                     Button(enabled = error == null, modifier = Modifier.fillMaxWidth(), onClick = {
-                        b.saveActivityRule(id, title, time, days.ifEmpty { initialDays.ifEmpty { everyDay } }, prompts, scheduled)
+                        val key = b.saveActivityRule(id, title, time, days.ifEmpty { initialDays.ifEmpty { everyDay } }, prompts, scheduled)
                         focus.clearFocus()
-                        close()
+                        onSaved(key)
                     }) { Text("Save workflow") }
                 }
             }

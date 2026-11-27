@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.app.NotificationManager
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.core.app.ApplicationProvider
@@ -32,8 +33,10 @@ class DeviceChecks {
 
     @Test fun captureWorkflowJourney() {
         openStudio()
+        ui.onNodeWithText("Design a workflow").assertIsDisplayed()
         capture("studio")
         ui.onNodeWithText("Design a workflow").performClick()
+        ui.onNodeWithText("Workflow name").assertIsDisplayed()
         capture("designer")
         ui.onNodeWithText("Cancel").performClick()
     }
@@ -182,7 +185,38 @@ class DeviceChecks {
         ui.onNodeWithText("Friday delivery confirmed").assertExists()
         ui.onNodeWithText("Reopen session").performScrollTo().performClick()
         ui.onNodeWithText("← Workflows").performScrollTo().performClick()
-        ui.onNodeWithContentDescription("Resume run for Weekly review").assertExists()
+        ui.onNodeWithContentDescription("Resume run for Weekly review").performScrollTo().assertIsDisplayed()
+        capture("library")
+    }
+
+    @Test fun saveWithKeyboardVisible() {
+        openStudio()
+        ui.onNodeWithText("Design a workflow").performClick()
+        ui.onNodeWithText("Workflow name").performScrollTo().performClick().performTextInput("Keyboard capture")
+        ui.onNodeWithText("Step 1").performScrollTo().performClick().performTextInput("Type notes")
+        val automation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
+        ui.waitUntil(10000) {
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand("dumpsys input_method"))
+                .bufferedReader().use { lines -> lines.lineSequence().any { it.contains("InputShown=true", ignoreCase = true) } }
+        }
+        ui.onNodeWithText("Save workflow").assertIsDisplayed().performTouchInput { click() }
+        ui.onNodeWithContentDescription("Start run for Keyboard capture").assertExists()
+    }
+
+    @Test fun landscapeEditorKeepsSteps() {
+        openStudio()
+        ui.onNodeWithText("Design a workflow").performClick()
+        ui.onNodeWithText("Workflow name").performScrollTo().performTextReplacement("Landscape review")
+        ui.onNodeWithText("Step 1").performScrollTo().performTextReplacement("Initial notes")
+        try {
+            ui.activityRule.scenario.onActivity { it.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+            ui.waitUntil(15000) { ctx.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE }
+            ui.onNodeWithText("Initial notes").performScrollTo().assertIsDisplayed()
+            ui.onNodeWithText("Save workflow").assertIsDisplayed().performTouchInput { click() }
+            ui.onNodeWithContentDescription("Start run for Landscape review").assertExists()
+        } finally {
+            ui.activityRule.scenario.onActivity { it.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+        }
     }
 
     @Test fun editorLimitsAndDiscard() {
@@ -223,6 +257,12 @@ class DeviceChecks {
             ui.onNodeWithText("No workflows match", substring = true).assertExists()
             ui.onNodeWithText("Clear search").performScrollTo().performClick()
             ids.forEach { ui.onNodeWithTag("run-$it").assertExists() }
+            ui.onNodeWithText("Search workflows").performScrollTo().performTextReplacement("motor 4")
+            ui.onNodeWithContentDescription("Edit Project 4").performScrollTo().performClick()
+            ui.onNodeWithText("Step 2").performScrollTo().performTextReplacement("Inspect a sensor")
+            ui.onNodeWithText("Save workflow").performClick()
+            ui.onNodeWithContentDescription("Start run for Project 4").performScrollTo().assertIsDisplayed()
+            ui.onNodeWithText("Clear search").assertDoesNotExist()
         } finally { b.settings { prefs -> ids.forEach { prefs.getJSONObject("schedule").remove(it) } } }
     }
 
@@ -345,7 +385,8 @@ class DeviceChecks {
 
     private fun capture(name:String){
         ui.waitForIdle()
-        val bitmap=checkNotNull(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+        val surface = if (name == "designer" || name == "workflow-large") ui.onNode(isDialog()) else ui.onRoot()
+        val bitmap = surface.captureToImage().asAndroidBitmap()
         try {
             java.io.File(ctx.cacheDir,"ui-"+name+".png").outputStream().use {
                 check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it))

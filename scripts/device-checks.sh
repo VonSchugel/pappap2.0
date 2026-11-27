@@ -67,6 +67,10 @@ fi
 run_case templateEditingSurvivesRecreation
 run_case editorLimitsAndDiscard
 run_case librarySearchAndRecovery
+adb shell settings put secure show_ime_with_hard_keyboard 1
+run_case saveWithKeyboardVisible
+run_case landscapeEditorKeepsSteps
+adb exec-out run-as "$package" cat cache/ui-library.png > build/ui-review/library.png
 adb exec-out run-as "$package" cat cache/ui-run.png > build/ui-review/run.png
 run_case captureScreens
 for screen in today schedule brief journal focus; do

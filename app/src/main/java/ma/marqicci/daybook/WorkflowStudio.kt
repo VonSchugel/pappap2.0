@@ -39,9 +39,12 @@ fun readProposedSteps(output: String): List<String> {
     var setup by rememberSaveable { mutableStateOf(false) }
     val model = b.phoneModel
     val state by model.status.collectAsState()
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    var lastSaved by rememberSaveable { mutableStateOf<String?>(null) }
     val sessions = b.rows("session", day.toString()).associate { it.item to ActivitySession.read(it.body) }
     val workflows = rules.namesList().filter { it.startsWith("activity-") }
-        .sortedWith(compareBy<String> { when (sessions[it]?.complete) { false -> 0; null -> 1; true -> 2 } }
+        .sortedWith(compareBy<String> { it != lastSaved }.thenBy { when (sessions[it]?.complete) { false -> 0; null -> 1; true -> 2 } }
             .thenBy(String.CASE_INSENSITIVE_ORDER) { rules.getJSONObject(it).getString("title") }.thenBy { it })
     var query by rememberSaveable { mutableStateOf("") }
     var templates by rememberSaveable { mutableStateOf(false) }
@@ -50,7 +53,7 @@ fun readProposedSteps(output: String): List<String> {
         val rule = rules.getJSONObject(id)
         rule.getString("title").contains(filter, true) || rule.arr("prompts").texts().any { it.contains(filter, true) }
     }
-    Screen {
+    Screen(scroll) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Action("← Today", close)
             Action(when {
@@ -88,7 +91,9 @@ fun readProposedSteps(output: String): List<String> {
                     }
                     Button(onClick = { open(id) }, modifier = Modifier.fillMaxWidth().testTag("run-$id")
                         .semantics { contentDescription = "$action for $title" }) { Text("$action · " + nice(day, "MMM d")) }
-                    Action("Edit workflow") { editor = id }
+                    TextButton(onClick = { editor = id }, modifier = Modifier.semantics { contentDescription = "Edit $title" }) {
+                        Text("Edit workflow")
+                    }
                 }
             }
             OutlinedButton(onClick = { templates = !templates }) { Text(if (templates) "Hide templates" else "Browse templates") }
@@ -115,8 +120,12 @@ fun readProposedSteps(output: String): List<String> {
     }
     if (setup) ModelSetup(model) { setup = false }
     editor?.let { key ->
-        WorkflowEditor(b, key.takeIf { it.startsWith("activity-") }, key.removePrefix("template/").takeIf { key.startsWith("template/") }) {
+        val preset = if (key.startsWith("template/")) key.substringAfter('/') else null
+        WorkflowEditor(b, key.takeIf { it.startsWith("activity-") }, preset, close = { editor = null }) { saved ->
+            query = ""
+            lastSaved = saved
             editor = null
+            scope.launch { scroll.scrollTo(0) }
         }
     }
 }
