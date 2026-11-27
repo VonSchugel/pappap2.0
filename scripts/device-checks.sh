@@ -55,9 +55,9 @@ done
 adb shell settings put secure show_ime_with_hard_keyboard 1
 adb shell settings get secure default_input_method
 run_case saveWithKeyboardVisible
-if adb shell run-as "$package" test -f cache/ui-keyboard.png; then
-  adb exec-out run-as "$package" cat cache/ui-keyboard.png > build/ui-review/keyboard.png
-fi
+adb exec-out run-as "$package" cat cache/ui-keyboard.png > build/ui-review/keyboard.png
+# Fail the evidence check if ADB returned an error message instead of a screenshot.
+python -c 'from pathlib import Path; assert Path("build/ui-review/keyboard.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")'
 run_case onDemandAfterClearingWeekdays
 run_case workflowStudioRoundTrip
 run_case workflowChainingAndValidation

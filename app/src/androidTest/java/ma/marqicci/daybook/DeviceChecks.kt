@@ -194,38 +194,70 @@ class DeviceChecks {
 
     @Test fun saveWithKeyboardVisible() {
         openStudio()
-        ui.onNodeWithText("Design a workflow").performClick()
-        val name = ui.onNodeWithText("Workflow name")
-        name.performScrollTo().performTouchInput { click() }
-        name.assertIsFocused().performTextInput("Keyboard capture")
-        val step = ui.onNodeWithText("Step 1")
-        step.performScrollTo().performTouchInput { click() }
-        step.assertIsFocused().performTextInput("Type notes")
+        ui.onNodeWithText("Meeting").performScrollTo().performClick()
         val automation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
-        fun keyboardVisible() = ui.runOnUiThread {
-            val decor = ui.activity.window.decorView
-            val insets = androidx.core.view.ViewCompat.getRootWindowInsets(decor)
-            decor.hasWindowFocus() && insets?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true
+        fun shell(command: String): String = android.os.ParcelFileDescriptor.AutoCloseInputStream(
+            automation.executeShellCommand(command)).bufferedReader().use { it.readText() }
+        fun hasFocus() = ui.runOnUiThread { ui.activity.window.decorView.hasWindowFocus() }
+        fun captureDisplay() {
+            val screenshot = checkNotNull(automation.takeScreenshot())
+            java.io.File(ctx.cacheDir, "ui-keyboard.png").outputStream().use {
+                check(screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+            }
+            screenshot.recycle()
+        }
+        fun tapOnScreen(node: SemanticsNodeInteraction) {
+            node.assertIsDisplayed()
+            val center = node.fetchSemanticsNode().boundsInWindow.center
+            shell("input tap ${center.x.toInt()} ${center.y.toInt()}")
         }
         try {
-            ui.waitUntil(15000) { keyboardVisible() }
-        } catch (failure: Throwable) {
-            val diagnostics = automation.executeShellCommand("dumpsys input_method")
-            val state = android.os.ParcelFileDescriptor.AutoCloseInputStream(diagnostics).bufferedReader().useLines { lines ->
-                lines.filter { it.contains("mCurFocusedWindow=") || it.contains("mInputShown=") ||
-                    it.contains("mCurMethodId=") || it.contains("mShowRequested=") }.take(12).joinToString("\n")
+            ui.waitUntil(15000) {
+                if (hasFocus()) return@waitUntil true
+                val window = automation.rootInActiveWindow ?: return@waitUntil false
+                // A cold-boot launcher ANR can cover the app even though Compose receives test events.
+                val launcherNames = listOf("Quickstep", "Pixel Launcher", "Launcher3", "Launcher")
+                val launcherDialog = window.packageName == "android" && launcherNames.any { name ->
+                    window.findAccessibilityNodeInfosByText(name).any { node ->
+                        val message = node.text?.toString().orEmpty()
+                        message.contains("isn't responding") || message.contains("keeps stopping")
+                    }
+                }
+                if (launcherDialog) {
+                    window.findAccessibilityNodeInfosByViewId("android:id/aerr_close").firstOrNull()
+                        ?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
+                }
+                false
             }
-            throw AssertionError("The system keyboard did not open after tapping Step 1.\n$state", failure)
+            val name = ui.onNodeWithText("Workflow name")
+            name.performScrollTo()
+            tapOnScreen(name)
+            name.assertIsFocused()
+            ui.waitUntil(15000) {
+                ui.runOnUiThread {
+                    val insets = androidx.core.view.ViewCompat.getRootWindowInsets(ui.activity.window.decorView)
+                    insets?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true
+                }
+            }
+            name.performTextReplacement("Keyboard capture")
+            val save = ui.onNodeWithText("Save workflow")
+            save.assertIsDisplayed().assertIsEnabled()
+            captureDisplay()
+            tapOnScreen(save)
+            ui.waitUntil(5000) {
+                ui.onAllNodesWithContentDescription("Start run for Keyboard capture").fetchSemanticsNodes().isNotEmpty()
+            }
+        } catch (failure: Throwable) {
+            captureDisplay()
+            val focus = shell("dumpsys window windows").lineSequence().filter {
+                it.contains("mCurrentFocus") || it.contains("mFocusedApp") || it.contains("imeInputTarget")
+            }.take(8).joinToString("\n")
+            val ime = shell("dumpsys input_method").lineSequence().filter {
+                it.contains("mCurMethodId=") || it.contains("mInputShown=") || it.contains("mImeFocusedWindow")
+            }.take(8).joinToString("\n")
+            val tracking = shell("logcat -d -t 800 -s ImeTracker:I").lines().takeLast(15).joinToString("\n")
+            throw AssertionError("Screen tap failed. App window focused: ${hasFocus()}\n$focus\n$ime\n$tracking", failure)
         }
-        val save = ui.onNodeWithText("Save workflow")
-        save.assertIsDisplayed().assertIsEnabled()
-        val screenshot = checkNotNull(automation.takeScreenshot())
-        java.io.File(ctx.cacheDir, "ui-keyboard.png").outputStream().use {
-            check(screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
-        }
-        screenshot.recycle()
-        save.performTouchInput { click() }
-        ui.onNodeWithContentDescription("Start run for Keyboard capture").assertExists()
         ctx.book.settings { prefs ->
             val rules = prefs.getJSONObject("schedule")
             rules.remove(rules.namesList().single { rules.getJSONObject(it).optString("title") == "Keyboard capture" })
