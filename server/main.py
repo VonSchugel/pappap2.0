@@ -8,6 +8,8 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from engine import Store
 from sources import REPORTS
+import agent_tools
+from fastapi.responses import JSONResponse
 
 def authorized(authorization: str = Header(default="")):
     key=os.getenv("APP_TOKEN","")
@@ -16,6 +18,30 @@ def authorized(authorization: str = Header(default="")):
 
 app=FastAPI(title="Marqicci Daybook",dependencies=[Depends(authorized)])
 store=Store()
+
+@app.exception_handler(agent_tools.ConnectorError)
+async def connector_failure(request, exc):
+    return JSONResponse(status_code=503, content={"detail": str(exc)})
+
+@app.get("/v1/agent/tools")
+def agent_catalog():
+    return agent_tools.catalog()
+
+class SearchRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=240)
+
+@app.post("/v1/agent/search")
+def agent_search(value: SearchRequest):
+    if not value.query.strip():
+        raise HTTPException(422, "Enter a search query.")
+    return agent_tools.search(value.query)
+
+@app.get("/v1/agent/feeds/{name}")
+def agent_feed(name: str):
+    try:
+        return agent_tools.read_feed(name)
+    except KeyError as exc:
+        raise HTTPException(404, "Unknown feed.") from exc
 
 class Item(BaseModel):
     title: str=Field(min_length=1,max_length=100)

@@ -43,6 +43,8 @@ for radio in wifi data; do
   done
 done
 run_case verifyOfflineTransports
+run_case adaptiveRunUsesEvidenceAndRecoversFromToolFailure
+run_case agentSetupAndHandoffs
 if ((failed)); then
   adb shell dumpsys connectivity | head -100 || true
   adb shell ip link show || true
@@ -73,6 +75,14 @@ if [ "$api_level" -eq 35 ]; then
   adb shell "run-as $package sh -c 'cat /data/local/tmp/pappap-smollm2.gguf > cache/pappap-smollm2.gguf'"
   adb shell am force-stop "$package"
   run_case realPhoneModelWorksOffline
+  run_case agentGoalRunsOffline
+  qwen=build/qwen2.5-1.5b.gguf
+  curl -fsSL --retry 3 --max-time 480 -o "$qwen" 'https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/dd26da440ef0330c47919d1ecae0966d24022222/qwen2.5-1.5b-instruct-q4_k_m.gguf'
+  echo "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e  $qwen" | sha256sum -c -
+  adb push "$qwen" /data/local/tmp/qwen-test.gguf
+  adb shell "run-as $package sh -c 'cat /data/local/tmp/qwen-test.gguf > cache/qwen-test.gguf'"
+  adb shell rm /data/local/tmp/qwen-test.gguf
+  run_case largerModelRoutesOffline
 fi
 run_case templateEditingSurvivesRecreation
 run_case editorLimitsAndDiscard

@@ -8,6 +8,8 @@ services:
       APP_TOKEN: ${APP_TOKEN:?Set APP_TOKEN in .env}
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
       X_BEARER_TOKEN: ${X_BEARER_TOKEN:-}
+      BRAVE_SEARCH_API_KEY: ${BRAVE_SEARCH_API_KEY:-}
+      AGENT_FEEDS: ${AGENT_FEEDS:-}
     ports: ["127.0.0.1:8000:8000"]
     volumes:
       - api_state:/state

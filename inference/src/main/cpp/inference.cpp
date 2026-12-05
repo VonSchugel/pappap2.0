@@ -12,7 +12,7 @@ namespace {
 template<class T, void (*Release)(T*)>
 using Owned = std::unique_ptr<T, decltype(Release)>;
 
-std::string complete(JNIEnv *env, const std::string& path, const std::string& prompt, int limit, bool planning) {
+std::string complete(JNIEnv *env, const std::string& path, const std::string& prompt, int limit, bool planning, const std::string& choices) {
     static std::once_flag init;
     std::call_once(init, llama_backend_init);
     auto params = llama_model_default_params();
@@ -36,12 +36,12 @@ std::string complete(JNIEnv *env, const std::string& path, const std::string& pr
     Owned<llama_batch_ext, llama_batch_ext_free> batch(llama_batch_ext_init(ctx.get()), llama_batch_ext_free);
     Owned<llama_sampler, llama_sampler_free> sampler(llama_sampler_chain_init(llama_sampler_chain_default_params()), llama_sampler_free);
     if (!batch || !sampler) throw std::runtime_error("Could not start local inference.");
-    if (planning) {
+    if (planning || !choices.empty()) {
         // Constrain the shape only. The model still chooses the instructions.
         const char* format = R"gbnf(root ::= "1. " step "\n2. " step "\n3. " step
 step ::= [A-Za-z] [^\r\n<>]{1,85}
 )gbnf";
-        auto* grammar = llama_sampler_init_grammar(vocab, format, "root");
+        auto* grammar = llama_sampler_init_grammar(vocab, planning ? format : choices.c_str(), "root");
         if (!grammar) throw std::runtime_error("Could not prepare the workflow format.");
         llama_sampler_chain_add(sampler.get(), grammar);
     }
@@ -83,7 +83,7 @@ step ::= [A-Za-z] [^\r\n<>]{1,85}
 }
 
 extern "C" JNIEXPORT jbyteArray JNICALL
-Java_ma_marqicci_inference_LocalInference_generate(JNIEnv* env, jclass, jstring model, jbyteArray data, jint limit, jboolean planning) {
+Java_ma_marqicci_inference_LocalInference_generate(JNIEnv* env, jclass, jstring model, jbyteArray data, jint limit, jboolean planning, jstring grammar) {
     try {
         if (limit < 1 || limit > 256) throw std::runtime_error("Unsupported generation length.");
         const char* chars = env->GetStringUTFChars(model, nullptr);
@@ -93,7 +93,11 @@ Java_ma_marqicci_inference_LocalInference_generate(JNIEnv* env, jclass, jstring 
         std::string prompt(env->GetArrayLength(data), '\0');
         env->GetByteArrayRegion(data, 0, prompt.size(), reinterpret_cast<jbyte*>(prompt.data()));
         if (env->ExceptionCheck()) return nullptr;
-        auto out = complete(env, path, prompt, limit, planning == JNI_TRUE);
+        const char* rule = env->GetStringUTFChars(grammar, nullptr);
+        if (!rule) return nullptr;
+        std::string choices(rule);
+        env->ReleaseStringUTFChars(grammar, rule);
+        auto out = complete(env, path, prompt, limit, planning == JNI_TRUE, choices);
         auto result = env->NewByteArray(out.size());
         if (result) env->SetByteArrayRegion(result, 0, out.size(), reinterpret_cast<const jbyte*>(out.data()));
         return result;

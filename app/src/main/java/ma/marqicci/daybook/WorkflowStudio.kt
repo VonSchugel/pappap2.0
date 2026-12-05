@@ -81,6 +81,7 @@ fun readProposedSteps(output: String): List<String> {
             Spacer(Modifier.width(8.dp))
             Text("Design a workflow")
         }
+        OutlinedButton(onClick = { open("agent") }, modifier = Modifier.fillMaxWidth()) { Text("Run a goal with agents") }
         if (workflows.isNotEmpty()) {
             Heading("Your workflows")
             if (workflows.size >= 5) {
@@ -149,28 +150,28 @@ fun readProposedSteps(output: String): List<String> {
         modifier = Modifier.fillMaxWidth())
 }
 
-@Composable private fun ModelSetup(model: PhoneModel, close: () -> Unit) {
+@Composable internal fun ModelSetup(model: PhoneModel, close: () -> Unit) {
     val state by model.status.collectAsState()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) model.install(uri) }
     Sheet("Phone model", close) {
-        Heading("SmolLM2 · 360M")
+        Heading(model.weights.title)
         Body("The English instruction model drafts workflows and works through your steps on this phone. After setup you can use it in airplane mode.")
         when {
             !model.supported -> Caption("Model inference requires a 64-bit phone. You can create and run workflows manually here.")
             state.ready -> StatusLine("Verified file installed · ready offline")
             state.copiedMB != null -> {
-                LinearProgressIndicator(progress = { (state.copiedMB!! / 271f).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
-                Caption("Installing · ${state.copiedMB} of 271 MB")
+                LinearProgressIndicator(progress = { (state.copiedMB!! / model.weights.sizeMB.toFloat()).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                Caption("Installing · ${state.copiedMB} of ${model.weights.sizeMB} MB")
                 Action("Cancel transfer") { model.cancelInstall() }
             }
             else -> {
-                Caption("Allow 280 MB of free storage. Generation speed depends on the phone.")
-                Button(onClick = { model.install() }) { Text("Download · 271 MB") }
+                Caption("Allow ${model.weights.spaceMB} MB of free storage. Generation speed depends on the phone.")
+                Button(onClick = { model.install() }) { Text("Download · ${model.weights.sizeMB} MB") }
                 Action("Import matching GGUF file") { picker.launch(arrayOf("*/*")) }
             }
         }
         if (state.error.isNotEmpty()) Body(state.error)
-        Web("Model details and license", "https://huggingface.co/bartowski/SmolLM2-360M-Instruct-GGUF")
+        Web("Model details and license", model.weights.url.substringBefore("/resolve/"))
     }
 }
 

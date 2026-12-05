@@ -50,8 +50,9 @@ val paper:Color @Composable get()=MaterialTheme.colorScheme.background
 val line:Color @Composable get()=MaterialTheme.colorScheme.outlineVariant
 val leaf:Color @Composable get()=MaterialTheme.colorScheme.primary
 val panel:Color @Composable get()=MaterialTheme.colorScheme.surface
-@Composable fun DaybookTheme(content:@Composable ()->Unit){
-    MaterialTheme(colorScheme=if(isSystemInDarkTheme()) nightColors else dayColors,content=content)
+@Composable fun DaybookTheme(mode: String = "system", content:@Composable ()->Unit){
+    val dark = when (mode) { "light" -> false; "dark" -> true; else -> isSystemInDarkTheme() }
+    MaterialTheme(colorScheme=if(dark) nightColors else dayColors,content=content)
 }
 
 @Composable fun Mark(icon:Int,modifier:Modifier=Modifier.size(21.dp),tint:Color=LocalContentColor.current){

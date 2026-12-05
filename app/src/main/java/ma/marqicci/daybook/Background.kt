@@ -97,6 +97,12 @@ object Api {
             return JSONObject(c.inputStream.bufferedReader().use { it.readText() })
         } finally { c.disconnect() }
     }
+    fun agentTools(b: Book) = http(b, "/v1/agent/tools")
+    fun agentSearch(b: Book, query: String) = http(b, "/v1/agent/search", "POST", JSONObject().put("query", query))
+    fun agentFeed(b: Book, id: String): JSONObject {
+        require(id.matches(Regex("[a-z][a-z0-9_-]{0,23}")))
+        return http(b, "/v1/agent/feeds/$id")
+    }
     @Synchronized fun sync(b:Book,day:String?,refresh:String?=null){
         b.flush()
         val rev=b.get("meta","","pending")

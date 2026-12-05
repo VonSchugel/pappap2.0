@@ -12,7 +12,28 @@ For example, create **Shift handoff** with three steps: “Shift notes”, “Su
 
 Open **Workflows → Set up phone model → Download · 271 MB**. You can also transfer the exact GGUF file to the phone and use **Import matching GGUF file**. Setup verifies SHA-256 before installing. The app calls llama.cpp directly inside the Android process. Model input, generated drafts and session answers stay on the device. If a Marqicci server is configured, it receives saved workflow definitions as part of schedule preferences. The model runs in the foreground on 64-bit ARM and x86 Android. Manual workflows also work on 32-bit devices. Allow 280 MB of free storage for installation. Available RAM, CPU speed and thermal limits affect inference. Long inputs that exceed the 2,048-token budget show an error and can be shortened.
 
-The default is the English [SmolLM2-360M-Instruct Q4_K_M file](https://huggingface.co/bartowski/SmolLM2-360M-Instruct-GGUF/blob/ddde4293f6050e8b81cca2ea2438c2fe444a0d5b/SmolLM2-360M-Instruct-Q4_K_M.gguf). Its size makes it practical to transfer. Review generated steps and check names, dates and claims against the source notes. Pappap executes text transformations. Publishing messages, reading other apps and unattended inference are outside this release.
+The default is the English [SmolLM2-360M-Instruct Q4_K_M file](https://huggingface.co/bartowski/SmolLM2-360M-Instruct-GGUF/blob/ddde4293f6050e8b81cca2ea2438c2fe444a0d5b/SmolLM2-360M-Instruct-Q4_K_M.gguf). Its size makes it practical to transfer. Review generated steps and check names, dates and claims against the source notes. The workflow editor uses this model for step-by-step text drafting. For tool-assisted goals, open the agent screen below.
+
+### Run a goal with agents
+
+Open **Today → Workflows → Run a goal with agents**. Choose the model, install its verified GGUF file, enter a goal, and tap **Run on phone**. For example, try “Draft a 25 minute study session on Kirchhoff’s laws and prepare a timer.” Qwen2.5 1.5B Q4_K_M uses a 1.12 GB download. SmolLM2 360M uses 271 MB. The load each places on the phone depends on available memory and the task. [Qwen weights and license](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF)
+
+One local model runs the coordinator, analyst, writer and reviewer in turn. After each observation, the coordinator selects from the available actions. A reviewer can send a draft back to the writer. Six actions is the limit before a final synthesis. Open **Show steps** to inspect source URLs, drafts and connector failures. Runs and their results are saved by date. You can leave the screen during a run or stop it. If Android terminates the process, the app shows the saved steps as interrupted.
+
+Under **Tools**, select the capabilities for the run. Calendar opens an editable event on the selected day, Clock accepts a single explicit duration such as “25 minutes”, and sharing opens Android’s chooser. Tap a proposal to send it to the receiving app. Theme and spacing proposals have an Apply button and can also be changed manually.
+
+For online research, connect the companion server in **Schedule** and configure its environment. Enable the desired tools in the agent screen.
+
+| Setting | What it enables |
+| --- | --- |
+| `BRAVE_SEARCH_API_KEY` | Web search. The phone produces a short query from the goal and sends it to the server. Brave receives that query. Titles, excerpts and source URLs return to the phone. |
+| `AGENT_FEEDS` | Named read-only JSON APIs. Set a JSON object keyed by feed ID, with a label, fixed HTTPS URL and optional bearer token. The phone receives the list of names and an excerpt of a selected response. |
+
+For example, a public repository metadata feed can be configured in `.env` as shown below. Restart the API container after changing its environment. **Tools → Configured API feeds** then makes this source available to the coordinator.
+
+```dotenv
+AGENT_FEEDS='{"repository":{"label":"llama.cpp repository details","url":"https://api.github.com/repos/ggml-org/llama.cpp"}}'
+```
 
 ### Design and implementation references
 
