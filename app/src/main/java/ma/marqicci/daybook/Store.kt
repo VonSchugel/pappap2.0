@@ -45,6 +45,8 @@ val Context.book:Book get()=(applicationContext as Daybook).book
 
 class Book(val ctx:Context){
     val phoneModel by lazy { PhoneModel(ctx) }
+    val largerModel by lazy { PhoneModel(ctx, weights = PhoneWeights.QWEN) }
+    val agents by lazy { AgentRuns(this) }
     val db=Room.databaseBuilder(ctx,BookDb::class.java,"marqicci.db").build()
     private val writer=Executors.newSingleThreadExecutor()
     val state=MutableStateFlow<List<Page>>(emptyList())

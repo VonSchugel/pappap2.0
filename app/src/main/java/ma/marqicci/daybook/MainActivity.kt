@@ -37,14 +37,19 @@ import org.threeten.bp.format.DateTimeFormatter
 import java.util.Locale
 
 val LocalPages=compositionLocalOf<List<Page>> { emptyList() }
+private val LocalCompactScreens = compositionLocalOf { false }
 class MainActivity:ComponentActivity(){
     override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { DaybookTheme {
+        setContent {
+            val pages by book.state.collectAsState()
+            val mode = pages.firstOrNull { it.shelf == "meta" && it.item == "theme" }?.body ?: "system"
+            val compact = pages.any { it.shelf == "meta" && it.item == "layout" && it.body == "compact" }
+            CompositionLocalProvider(LocalCompactScreens provides compact) { DaybookTheme(mode) {
             val ready by book.ready.collectAsState()
             if(ready) Desk(book,intent.getStringExtra("open"),intent.getStringExtra("day"))
             else Box(Modifier.fillMaxSize().background(paper),contentAlignment=Alignment.Center){ CircularProgressIndicator() }
-        }}
+        }}}
     }
     override fun onStop(){super.onStop();book.flush()}
 }
@@ -82,7 +87,9 @@ fun nice(d:LocalDate,format:String)=d.format(DateTimeFormatter.ofPattern(format,
         verticalAlignment=Alignment.CenterVertically){Text(label,Modifier.weight(1f));Switch(value,onCheckedChange=null)}
 }
 @Composable fun Screen(scroll:ScrollState=rememberScrollState(),body:@Composable ColumnScope.()->Unit){
-    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal=20.dp,vertical=16.dp),verticalArrangement=Arrangement.spacedBy(14.dp),content=body)
+    val compact = LocalCompactScreens.current
+    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal=20.dp,vertical=if(compact) 10.dp else 16.dp),
+        verticalArrangement=Arrangement.spacedBy(if(compact) 8.dp else 14.dp),content=body)
 }
 private val tabIcons=listOf(R.drawable.ic_today,R.drawable.ic_calendar,R.drawable.ic_brief,R.drawable.ic_journal)
 @Composable fun Desk(b:Book,open:String?,initialDay:String?){
@@ -94,7 +101,7 @@ private val tabIcons=listOf(R.drawable.ic_today,R.drawable.ic_calendar,R.drawabl
     var detail by rememberSaveable { mutableStateOf(open?.takeUnless { it == "journal" || it == "tech" }) }
     var fromWorkflows by rememberSaveable { mutableStateOf(false) }
     fun leaveDetail() {
-        detail = if (fromWorkflows) "workflows" else null
+        detail = if (fromWorkflows || detail == "agent") "workflows" else null
         fromWorkflows = false
     }
     var workflowEditor by rememberSaveable { mutableStateOf<String?>(null) }
@@ -164,6 +171,7 @@ private val tabIcons=listOf(R.drawable.ic_today,R.drawable.ic_calendar,R.drawabl
                 if(fatal.isNotEmpty())Text(fatal,Modifier.padding(12.dp),color=MaterialTheme.colorScheme.error)
                 key(screenKey){screenState.SaveableStateProvider(screenKey){
                     when {
+                        detail=="agent"->AgentScreen(b,day) { leaveDetail() }
                         detail=="workflows"->WorkflowStudio(b,day,workflowEditor,{workflowEditor=it},{detail=null}){id->fromWorkflows=true;detail=id}
                         detail?.startsWith("activity-")==true->SessionScreen(b,day,detail!!,if(fromWorkflows)"← Workflows" else if(tab==3)"← Journal" else "← Agenda"){leaveDetail()}
                         detail!=null->ReportScreen(b,day,detail!!,{detail=null},{sync(detail)})

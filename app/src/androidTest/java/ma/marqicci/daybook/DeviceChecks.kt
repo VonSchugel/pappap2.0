@@ -32,6 +32,85 @@ class DeviceChecks {
         ui.onNodeWithText("Workflows").performScrollTo().performClick()
     }
 
+    @Test fun adaptiveRunUsesEvidenceAndRecoversFromToolFailure() = kotlinx.coroutines.runBlocking {
+        val actions = listOf("search", "feed_releases", "writer", "reviewer", "writer", "finish").iterator()
+        val steps = mutableListOf<AgentStep>()
+        val goal = "Summarize releases"
+        val runtime = object : AgentRuntime {
+            override suspend fun choose(instruction: String, input: String, options: List<String>): String {
+                val next = actions.next()
+                Assert.assertTrue("$next must be available in $options", next in options)
+                if (next == "feed_releases") Assert.assertTrue(input.contains("test outage"))
+                if (next == "reviewer") Assert.assertTrue(input.contains("version two"))
+                return next
+            }
+            override suspend fun write(instruction: String, input: String, limit: Int): String {
+                if (instruction.contains("search query")) { Assert.assertEquals(goal, input); return "release news" }
+                Assert.assertTrue(input.contains("version two"))
+                return "Reviewed version two"
+            }
+            override suspend fun read(id: String, query: String): String {
+                if (id == "search") { Assert.assertEquals("release news", query); error("test outage") }
+                Assert.assertEquals("feed_releases", id)
+                return "version two"
+            }
+        }
+        val result = runAgents(goal, mapOf("search" to "Search", "feed_releases" to "Releases"), runtime, {}, { steps.add(it) })
+        Assert.assertEquals("Reviewed version two", result)
+        Assert.assertEquals(listOf("search", "feed_releases", "writer", "reviewer", "writer"), steps.map { it.id })
+        Assert.assertFalse(steps.first().ok)
+    }
+
+    @Test fun agentSetupAndHandoffs() {
+        openStudio()
+        ui.onNodeWithText("Run a goal with agents").performScrollTo().performClick()
+        ui.onNodeWithText("Run on phone").assertIsNotEnabled()
+        ui.onNodeWithText("Tools · Offline").performScrollTo().performClick()
+        ui.onNodeWithText("Compact screen spacing").performScrollTo().performClick()
+        Assert.assertEquals("compact", ctx.book.get("meta", "", "layout"))
+        ui.onNodeWithText("Compact screen spacing").performScrollTo().performClick()
+        ui.onNodeWithText("Done").performClick()
+        ui.activityRule.scenario.recreate()
+        ui.onNodeWithText("Run a goal").assertExists()
+        val draft = calendarDraft(LocalDate.of(2026, 12, 5), "Project review", "Bring notes")
+        Assert.assertEquals(Intent.ACTION_INSERT, draft.action)
+        Assert.assertEquals("Project review", draft.getStringExtra(android.provider.CalendarContract.Events.TITLE))
+        Assert.assertEquals(1500, timerSeconds("Set a 25 minute timer"))
+        Assert.assertNull(timerSeconds("Time two things, 5 minutes and 3 seconds"))
+    }
+
+    @Test fun largerModelRoutesOffline() = kotlinx.coroutines.runBlocking {
+        val model = ctx.book.largerModel
+        val staged = java.io.File(ctx.cacheDir, "qwen-test.gguf")
+        ui.runOnIdle { model.install(Uri.fromFile(staged)) }
+        ui.waitUntil(180000) { model.status.value.ready || model.status.value.error.isNotEmpty() }
+        Assert.assertTrue(model.status.value.error, model.status.value.ready)
+        val choice = model.choose("Pick the requested action.", "Write a draft. Choose writer.", listOf("writer", "reviewer"))
+        Assert.assertTrue(choice in listOf("writer", "reviewer"))
+        val text = model.generate("Reply in one word.", "What is the capital city of France?", 20)
+        Assert.assertTrue("Qwen output: $text", text.contains("Paris", ignoreCase = true))
+        staged.delete()
+        Unit
+    }
+
+    @Test fun agentGoalRunsOffline() {
+        openStudio()
+        ui.runOnIdle { ctx.book.put("meta", "", "agentModel", "small") }
+        ui.onNodeWithText("Run a goal with agents").performScrollTo().performClick()
+        val goal = "Write a short checklist for organizing lecture notes."
+        ui.onNodeWithText("What do you want to accomplish?").performScrollTo().performTextReplacement(goal)
+        ui.onNodeWithText("Run on phone").performScrollTo().performClick()
+        val book = ctx.book
+        fun record() = book.rows("agent").map { JSONObject(it.body) }.firstOrNull { it.getString("goal") == goal }
+        ui.waitUntil(360000) { record()?.getString("state")?.let { it != "running" } == true }
+        val saved = requireNotNull(record())
+        Assert.assertEquals(saved.optString("error"), "done", saved.getString("state"))
+        Assert.assertTrue(saved.getString("answer").isNotBlank())
+        Assert.assertTrue(saved.arr("steps").length() in 1..6)
+        ui.activityRule.scenario.recreate()
+        ui.onNodeWithText(saved.getString("answer")).assertExists()
+    }
+
     @Test fun captureWorkflowJourney() {
         openStudio()
         ui.onNodeWithText("Design a workflow").assertIsDisplayed()
